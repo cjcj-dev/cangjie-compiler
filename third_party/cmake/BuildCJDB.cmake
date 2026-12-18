@@ -277,37 +277,6 @@ else()
         -D LINK_NAME=cjdb${CMAKE_EXECUTABLE_SUFFIX}
         -D WORKING_DIR=${CMAKE_INSTALL_PREFIX}/tools/bin
         -P ${CMAKE_SOURCE_DIR}/cmake/modules/make-symlink.cmake)")
-    # Create symbolic link for boundscheck
-    set(CJNATIVE_BACKEND "cjnative")
-    if (OHOS)
-        set(SYS_NAME "_ohos")
-    endif()
-    string(TOLOWER ${CMAKE_SYSTEM_NAME}${SYS_NAME}_${CMAKE_SYSTEM_PROCESSOR}_${CJNATIVE_BACKEND} output_lib_dir)
-    add_custom_command(
-        OUTPUT ${CMAKE_BINARY_DIR}/third_party/lldb/lib/libboundscheck${CMAKE_SHARED_LIBRARY_SUFFIX}
-        COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/runtime/lib/${output_lib_dir}
-        COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_BINARY_DIR}/lib/libboundscheck${CMAKE_SHARED_LIBRARY_SUFFIX} ${CMAKE_BINARY_DIR}/runtime/lib/${output_lib_dir}
-        COMMAND ${CMAKE_COMMAND}
-            -D CMAKE_CROSSCOMPILING=${CMAKE_CROSSCOMPILING}
-            -D WIN32=OFF
-            -D LINK_TARGET=../../../runtime/lib/${output_lib_dir}/libboundscheck${CMAKE_SHARED_LIBRARY_SUFFIX}
-            -D LINK_NAME=libboundscheck${CMAKE_SHARED_LIBRARY_SUFFIX}
-            -D WORKING_DIR=${CMAKE_BINARY_DIR}/third_party/llvm/lib
-            -P "${CMAKE_SOURCE_DIR}/cmake/modules/make-symlink.cmake"
-        DEPENDS cjnative)
-    add_custom_target(
-        lldb-boundscheck ALL
-        DEPENDS ${CMAKE_BINARY_DIR}/third_party/lldb/lib/libboundscheck${CMAKE_SHARED_LIBRARY_SUFFIX}
-        COMMENT "Making third_party/llvm/lib/libboundscheck${CMAKE_SHARED_LIBRARY_SUFFIX}")
-    install(
-        CODE "execute_process(COMMAND ${CMAKE_COMMAND}
-        -D CMAKE_CROSSCOMPILING=${CMAKE_CROSSCOMPILING}
-        -D WIN32=OFF
-        -D LINK_TARGET=../../../runtime/lib/${output_lib_dir}/libboundscheck${CMAKE_SHARED_LIBRARY_SUFFIX}
-        -D LINK_NAME=libboundscheck${CMAKE_SHARED_LIBRARY_SUFFIX}
-        -D WORKING_DIR=${CMAKE_INSTALL_PREFIX}/third_party/llvm/lib
-        -P ${CMAKE_SOURCE_DIR}/cmake/modules/make-symlink.cmake)")
-
     # Create symbolic link for cangjie-lsp
     add_custom_command(
         OUTPUT ${CMAKE_BINARY_DIR}/third_party/lldb/lib/libcangjie-lsp${CMAKE_SHARED_LIBRARY_SUFFIX}

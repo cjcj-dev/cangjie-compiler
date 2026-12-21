@@ -96,9 +96,12 @@ llvm::Type* CGFunctionType::GenLLVMTypeForCFunc(const CHIR::FuncType& funcTy)
 {
     auto& llvmCtx = cgCtx.GetLLVMContext();
     llvmType = llvm::PointerType::get(llvm::StructType::get(llvmCtx), 0);
-    auto llvmFuncTy = cgMod.GetCGCFFI().GetCFuncType(funcTy);
     // Under opaque pointers `{}*` and a real function pointer are both `ptr`, so record explicitly
     // that this cfunc type is still incomplete (parameter or return type not yet available).
+    // Mark it before GetCFuncType so recursive GetOrCreate calls observe the incomplete state,
+    // exactly as they observed the `{}*` placeholder before.
+    incompleteCFuncPtr = true;
+    auto llvmFuncTy = cgMod.GetCGCFFI().GetCFuncType(funcTy);
     incompleteCFuncPtr = llvmFuncTy == nullptr;
     return llvmFuncTy ? llvmFuncTy->getPointerTo() : llvmType;
 }

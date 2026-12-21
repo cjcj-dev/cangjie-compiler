@@ -410,9 +410,8 @@ void IRBuilder2::CreateBoxedValueForValueType(const CHIR::Debug& debugNode, cons
     EmitDeclare(debugNode, pointerWrapper);
     bool isStructThis = ty->IsStruct() && debugNode.GetSrcCodeIdentifier() == "this";
     if (!debugNode.GetValue()->IsParameter() || isStructThis) {
-        CJC_ASSERT(cgType->IsPointerType());
-        cgMod.SetBoxedValuesToLoad(
-            debugNode.GetValue(), argType, thisDebug, cgType->GetPointerElementType()->GetLLVMType());
+        auto boxedElemType = cgType->IsPointerType() ? cgType->GetPointerElementType()->GetLLVMType() : nullptr;
+        cgMod.SetBoxedValuesToLoad(debugNode.GetValue(), argType, thisDebug, boxedElemType);
     }
     cgMod.SetOrUpdateMappedCGValue(debugNode.GetValue(), std::make_unique<CGValue>(arg, cgType));
     SetCurrentDebugLocation(curLoc);

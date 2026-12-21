@@ -14,9 +14,15 @@ if(NOT DEFINED CMAKE_POSITION_INDEPENDENT_CODE)
     set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 endif()
 
-# Version suffix of the LLVM shared library on MinGW (LLVM-<major>.<minor>.dll).
-set(CANGJIE_LLVM_DYLIB_VERSION "23.1" CACHE STRING "LLVM dylib version suffix used for MinGW import libraries")
-option(CANGJIE_LLVM_SPLIT_DYLIB "Link LLVM-Foundation-<ver> in addition to LLVM-<ver> on MinGW" OFF)
+# MinGW: third_party builds cjnative with LLVM_SPLIT_LLVM_DYLIB=ON, which names the DLLs
+# LLVM-<major>.<minor> and LLVM-Foundation-<major>.<minor>. A non-split LLVM is plain `LLVM`.
+set(CANGJIE_LLVM_DYLIB_VERSION "23.1" CACHE STRING "LLVM split-dylib version suffix (<major>.<minor>) on MinGW")
+if(MINGW)
+    set(_CANGJIE_LLVM_SPLIT_DYLIB_DEFAULT ON)
+else()
+    set(_CANGJIE_LLVM_SPLIT_DYLIB_DEFAULT OFF)
+endif()
+option(CANGJIE_LLVM_SPLIT_DYLIB "LLVM is built with LLVM_SPLIT_LLVM_DYLIB (MinGW)" ${_CANGJIE_LLVM_SPLIT_DYLIB_DEFAULT})
 # Set default version if not provided externally
 if(NOT DEFINED CJ_SDK_VERSION)
     set(CJ_SDK_VERSION "0.0.1" CACHE STRING "Cangjie SDK Version")

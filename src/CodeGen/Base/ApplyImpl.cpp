@@ -113,7 +113,9 @@ void AddAttributeForWrapper(const IRBuilder2& builder, const CHIR::FuncType& fun
         auto paramType = varFuncTy->getParamType(idx);
         // With opaque pointers a common struct passed indirectly shows up as a plain `ptr` parameter;
         // its pointee is the CodeGen type of the CHIR struct.
-        if (paramType->isPointerTy()) {
+        // A pointer-sized struct may be coerced to a direct `ptr`, so only a pointer parameter that is
+        // smaller than the struct means the struct is passed indirectly.
+        if (paramType->isPointerTy() && GetTypeSize(cgMod, *paramType) < GetTypeSize(cgMod, *chirParamTy)) {
             auto byValType = CGType::GetOrCreate(cgMod, chirParamTy)->GetLLVMType();
             // 1 means the actual callee.
             auto argument = func->getArg(idx + 1);
@@ -172,10 +174,15 @@ llvm::Function* GetIndirectCFuncCallWrapper(IRBuilder2& builder, const CHIR::Fun
     llvm::FunctionType* funcType = nullptr;
     auto& cgMod = builder.GetCGModule();
     // Opaque pointers carry no pointee: the actual cfunc type always comes from funcTy.
+    // Prefer the C ABI function type (what the pointer type used to be built from), and fall back to
+    // the CodeGen function type for cfunc types that were still incomplete.
     (void)funcPtrType;
-    auto cgType = static_cast<CGFunctionType*>(CGType::GetOrCreate(cgMod, &funcTy));
-    CJC_ASSERT(cgType && llvm::isa<llvm::FunctionType>(cgType->GetLLVMFunctionType()));
-    funcType = llvm::cast<llvm::FunctionType>(cgType->GetLLVMFunctionType());
+    funcType = cgMod.GetCGCFFI().GetCFuncType(funcTy);
+    if (!funcType) {
+        auto cgType = static_cast<CGFunctionType*>(CGType::GetOrCreate(cgMod, &funcTy));
+        CJC_ASSERT(cgType && llvm::isa<llvm::FunctionType>(cgType->GetLLVMFunctionType()));
+        funcType = llvm::cast<llvm::FunctionType>(cgType->GetLLVMFunctionType());
+    }
     CJC_NULLPTR_CHECK(funcType);
 
     // First, we generate a wrapper function based on the type of the called function.

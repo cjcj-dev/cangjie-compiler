@@ -369,11 +369,14 @@ if (CANGJIE_CODEGEN_CJNATIVE_BACKEND)
     if(DARWIN)
         target_link_libraries(cangjie-frontend -lLLVM)
     elseif(MINGW)
-        # LLVM 23 MinGW DLLs/import libs are named LLVM-<major>.<minor> (and LLVM-Foundation-<major>.<minor>
-        # when the fork splits the dylib), see llvm/tools/llvm-shlib/CMakeLists.txt.
-        target_link_libraries(cangjie-frontend -lLLVM-${CANGJIE_LLVM_DYLIB_VERSION})
+        # With LLVM_SPLIT_LLVM_DYLIB the fork names the MinGW DLLs LLVM-<major>.<minor> and
+        # LLVM-Foundation-<major>.<minor>; otherwise the import library is plain LLVM
+        # (see llvm/tools/llvm-shlib/CMakeLists.txt).
         if(CANGJIE_LLVM_SPLIT_DYLIB)
-            target_link_libraries(cangjie-frontend -lLLVM-Foundation-${CANGJIE_LLVM_DYLIB_VERSION})
+            target_link_libraries(cangjie-frontend
+                -lLLVM-${CANGJIE_LLVM_DYLIB_VERSION} -lLLVM-Foundation-${CANGJIE_LLVM_DYLIB_VERSION})
+        else()
+            target_link_libraries(cangjie-frontend -lLLVM)
         endif()
     else()
         # LLVM >= 18 ships an unversioned libLLVM.so linker name (SONAME libLLVM.so.<major>.<minor>).

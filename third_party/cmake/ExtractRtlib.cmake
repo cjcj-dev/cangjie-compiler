@@ -33,14 +33,14 @@ if(CANGJIE_BUILD_CJC) # It is native-compiling
     # asan/tsan has multiple product, select precisely
     if(("asan" STREQUAL "${SPECIFIC_LIB}") OR ("tsan" STREQUAL "${SPECIFIC_LIB}"))
         file(GLOB OLD_SPECIFIC_LIB_PATHS
-            ${CMAKE_BINARY_DIR}/${THIRD_PARTY_LLVM}/lib/clang/15.0.4/lib/*/libclang_rt.${SPECIFIC_LIB}-${CANGJIE_TARGET_ARCH}${LIB_SUFFIX})
+            ${CMAKE_BINARY_DIR}/${THIRD_PARTY_LLVM}/lib/clang/*/lib/*/libclang_rt.${SPECIFIC_LIB}-${CANGJIE_TARGET_ARCH}${LIB_SUFFIX})
         if(NOT "${OLD_SPECIFIC_LIB_PATHS}")
             file(GLOB OLD_SPECIFIC_LIB_PATHS
-                 ${CMAKE_BINARY_DIR}/${THIRD_PARTY_LLVM}/lib/clang/15.0.4/lib/*/libclang_rt.${SPECIFIC_LIB}${LIB_SUFFIX})
+                 ${CMAKE_BINARY_DIR}/${THIRD_PARTY_LLVM}/lib/clang/*/lib/*/libclang_rt.${SPECIFIC_LIB}${LIB_SUFFIX})
         endif()
     else()
         file(GLOB OLD_SPECIFIC_LIB_PATHS
-             ${CMAKE_BINARY_DIR}/${THIRD_PARTY_LLVM}/lib/clang/15.0.4/lib/*/libclang_rt.${SPECIFIC_LIB}*${LIB_SUFFIX})
+             ${CMAKE_BINARY_DIR}/${THIRD_PARTY_LLVM}/lib/clang/*/lib/*/libclang_rt.${SPECIFIC_LIB}*${LIB_SUFFIX})
     endif()
     foreach(f ${OLD_SPECIFIC_LIB_PATHS})
         if(f MATCHES ".*${CANGJIE_TARGET_ARCH}.*\\.a" OR f MATCHES ".*darwin.*\\.a")

@@ -39,26 +39,35 @@ if(CANGJIE_BUILD_CJDB)
 endif()
 
 set(LLVM_LIB_SUFFIX .a)
+# Static link order as reported by LLVM 23.1 `llvm-config --link-static --libnames`
+# for the components cjc links (dependents first).
 set(LLVM_LIB_NAMES
-    LLVMLinker
-    LLVMIRReader
-    LLVMAsmParser
-    LLVMTransformUtils
     LLVMBitWriter
+    LLVMLinker
+    LLVMTransformUtils
     LLVMAnalysis
     LLVMProfileData
-    LLVMDebugInfoDWARF
+    LLVMSymbolize
+    LLVMDebugInfoBTF
+    LLVMDebugInfoPDB
     LLVMDebugInfoMSF
+    LLVMDebugInfoCodeView
+    LLVMDebugInfoGSYM
+    LLVMDebugInfoDWARF
+    LLVMFrontendHLSL
     LLVMObject
     LLVMTextAPI
     LLVMMCParser
+    LLVMIRReader
+    LLVMAsmParser
     LLVMMC
-    LLVMDebugInfoCodeView
+    LLVMDebugInfoDWARFLowLevel
     LLVMBitReader
     LLVMCore
     LLVMRemarks
     LLVMBitstreamReader
     LLVMBinaryFormat
+    LLVMTargetParser
     LLVMSupport
     LLVMDemangle)
 list(TRANSFORM LLVM_LIB_NAMES PREPEND "lib")
@@ -120,7 +129,9 @@ set(LLVM_BIN_INSTALL_PATTERN
         # For Windows
         REGEX "bin/(libclang\\.dll|libclang-cpp\\.dll)"
         REGEX "bin/(libgcc_s_seh-1\\.dll|libssp-0\\.dll|libstdc\\+\\+-6\\.dll|libwinpthread-1\\.dll)"
-        REGEX "bin/(libLTO\\.dll|libLLVM-15\\.dll|libLLVM-Foundation-15\\.dll)"
+        # MinGW LLVM DLLs: LLVM-<major>.<minor>.dll and, with LLVM_SPLIT_LLVM_DYLIB,
+        # LLVM-Foundation-<major>.<minor>.dll (see llvm/tools/llvm-shlib/CMakeLists.txt).
+        REGEX "bin/(libLTO\\.dll|(lib)?LLVM(-Foundation)?-[0-9.]+\\.dll)"
 )
 set(LIB_PROFILE profile)
 set(LIB_FUZZER_NOMAIN fuzzer_no_main)
@@ -224,7 +235,6 @@ if(CANGJIE_CODEGEN_CJNATIVE_BACKEND) # i.e. "--compile-backend" option
         if(CANGJIE_BUILD_CJDB)
             if(NOT WIN32 AND NOT OHOS)
                 list(APPEND LLVM_CMAKE_ARGS ${LLVM_BUILD_ARG}
-                    -DLLVM_ENABLE_TERMINFO=1
                     -DCURSES_NEED_NCURSES=1)
             endif()
             list(APPEND LLVM_CMAKE_ARGS -DLLVM_ENABLE_RTTI=ON)
@@ -242,7 +252,6 @@ if(CANGJIE_CODEGEN_CJNATIVE_BACKEND) # i.e. "--compile-backend" option
                 # Second, installation of bindings may require extra privilege on some environments,
                 # which may cause building errors.
                 -DLLVM_ENABLE_BINDINGS=OFF
-                -DLLVM_ENABLE_TERMINFO=OFF
                 -DLLVM_ENABLE_LIBEDIT=OFF
                 -DLLVM_USE_SANITIZER=${LLVM_SANITIZER}
                 -DCMAKE_SKIP_RPATH:BOOL=${CMAKE_SKIP_RPATH})

@@ -63,7 +63,6 @@ else()
             -DLLDB_ENABLE_PYTHON=OFF
             -DLLDB_INCLUDE_TESTS=OFF
             -DLLDB_ENABLE_LIBEDIT=OFF
-            -DLLVM_ENABLE_TERMINFO=OFF
             -DNATIVE_Clang_DIR=${LLVM_GC_BINARY_DIR}/NATIVE/tools/bin
             -DNATIVE_LLVM_DIR=${LLVM_GC_BINARY_DIR}/NATIVE/tools/bin
             -DCANGJIE_TARGET_TOOLCHAIN=${CANGJIE_TARGET_TOOLCHAIN}
@@ -73,7 +72,6 @@ else()
     else()
         list(APPEND LLDB_CMAKE_ARGS ${LLVM_BUILD_ARG}
             -DLLDB_ENABLE_LIBEDIT=1
-            -DLLVM_ENABLE_TERMINFO=1
             -DCURSES_NEED_NCURSES=1)
     endif()
 endif()
@@ -249,10 +247,13 @@ if(WIN32)
         ${CMAKE_BINARY_DIR}/third_party/llvm/bin/libclang.dll
         ${CMAKE_BINARY_DIR}/third_party/llvm/bin/libclang-cpp.dll
         ${CMAKE_BINARY_DIR}/third_party/llvm/bin/libLTO.dll
-        ${CMAKE_BINARY_DIR}/third_party/llvm/bin/libLLVM-15.dll
-        ${CMAKE_BINARY_DIR}/third_party/llvm/bin/libLLVM-Foundation-15.dll
         ${CMAKE_BINARY_DIR}/third_party/lldb/bin/liblldb.dll
         DESTINATION tools/bin/)
+    # MinGW LLVM DLLs are versioned by the LLVM release (LLVM-<major>.<minor>.dll and,
+    # with LLVM_SPLIT_LLVM_DYLIB, LLVM-Foundation-<major>.<minor>.dll).
+    install(DIRECTORY ${CMAKE_BINARY_DIR}/third_party/llvm/bin/
+        DESTINATION tools/bin
+        FILES_MATCHING REGEX "/(lib)?LLVM(-Foundation)?-[0-9.]+\\.dll$")
 else()
     # Create symbolic link for cjdb
     add_custom_command(

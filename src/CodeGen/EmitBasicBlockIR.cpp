@@ -125,12 +125,12 @@ void BasicBlockGeneratorImpl::CreateLandingPad(const CHIR::Block& chirBB) const
 #ifdef CANGJIE_CODEGEN_CJNATIVE_BACKEND
     auto landingPad = irBuilder.CreateLandingPad(CGType::GetLandingPadType(cgMod.GetLLVMContext()), 0);
     if (chirBB.GetExceptions().empty()) {
-        landingPad->addClause(llvm::Constant::getNullValue(irBuilder.getInt8PtrTy()));
+        landingPad->addClause(llvm::Constant::getNullValue(irBuilder.getPtrTy()));
     } else {
         for (auto exceptClass : chirBB.GetExceptions()) {
             auto exceptName = exceptClass->GetClassDef()->GetIdentifierWithoutPrefix();
             auto typeInfo = irBuilder.CreateTypeInfo(*exceptClass);
-            auto clause = irBuilder.CreateBitCast(typeInfo, irBuilder.getInt8PtrTy());
+            auto clause = irBuilder.CreateBitCast(typeInfo, irBuilder.getPtrTy());
             landingPad->addClause(static_cast<llvm::Constant*>(clause));
         }
     }

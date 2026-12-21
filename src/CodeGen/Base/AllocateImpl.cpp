@@ -34,8 +34,8 @@ llvm::Value* CodeGen::GenerateAllocate(IRBuilder2& irBuilder, const CHIR::Alloca
                 auto virtualFunc = methods[idx];
                 auto function = irBuilder.GetCGModule().GetOrInsertCGFunction(virtualFunc)->GetRawValue();
                 auto addr = irBuilder.CreateConstInBoundsGEP1_32(
-                    irBuilder.getInt8PtrTy(), payload, static_cast<unsigned>(idx));
-                irBuilder.CreateStore(irBuilder.CreateBitCast(function, irBuilder.getInt8PtrTy()), addr);
+                    irBuilder.getPtrTy(), payload, static_cast<unsigned>(idx));
+                irBuilder.CreateStore(irBuilder.CreateBitCast(function, irBuilder.getPtrTy()), addr);
             }
         }
         return ret;

@@ -111,7 +111,7 @@ std::vector<CHIR::Type*> CollectAssociatedNonRefFieldTypes(const CHIR::Tuple& tu
 llvm::Value* GenerateOptionLikeT(IRBuilder2& irBuilder, const CHIR::Tuple& tuple)
 {
     auto& cgMod = irBuilder.GetCGModule();
-    auto p1i8 = irBuilder.getInt8PtrTy(1U);
+    auto p1i8 = irBuilder.getPtrTy(1U);
     auto chirEnumType = StaticCast<CHIR::EnumType*>(tuple.GetResult()->GetType());
     auto enumTi = irBuilder.CreateTypeInfo(chirEnumType);
     bool isLocalEnum = chirEnumType->IsLocalRegion();
@@ -190,7 +190,7 @@ llvm::Value* GenerateOptionLikeNonRef(IRBuilder2& irBuilder, const CHIR::Tuple& 
         if (hasAssociatedValue) {
             auto associatedValOffset = irBuilder.CallIntrinsicGetFieldOffset({enumTi, irBuilder.getInt64(1U)});
             payload = irBuilder.CreateInBoundsGEP(irBuilder.getInt8Ty(),
-                irBuilder.CreateBitCast(payload, irBuilder.getInt8PtrTy(1U)), associatedValOffset);
+                irBuilder.CreateBitCast(payload, irBuilder.getPtrTy(1U)), associatedValOffset);
             auto associatedType = tuple.GetOperand(1)->GetType();
             auto associatedTypeSize = irBuilder.GetLayoutSize_32(*associatedType);
             (void)irBuilder.CallIntrinsicGCWriteGeneric(

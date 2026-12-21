@@ -36,11 +36,11 @@ void LICMOptimizer::MoveLoopInvariant4GetMethodOuterTI()
     }
 
     // Build a set of live BasicBlocks to avoid quadratic lookups
-    auto& bbList = cgFunc.GetRawFunction()->getBasicBlockList();
+    auto& bbList = *cgFunc.GetRawFunction();
     std::unordered_set<llvm::BasicBlock*> bbSet;
     bbSet.reserve(std::distance(bbList.begin(), bbList.end()));
     for (auto& bb : bbList) {
-        if (bb.getName().startswith("prepForVirtualCall.bb")) {
+        if (bb.getName().starts_with("prepForVirtualCall.bb")) {
             bbSet.insert(&bb);
         }
     }
@@ -85,7 +85,7 @@ void LICMOptimizer::MoveLoopInvariant4GetMethodOuterTI()
 std::pair<llvm::Value*, llvm::Value*> LICMOptimizer::GenCreateCacheLogic(
     IRBuilder2& irBuilder, llvm::BasicBlock* preHdr, const VirtualCallInfo4LICM& virtualCallInfo4LICM)
 {
-    auto i8PtrTy = irBuilder.getInt8PtrTy();
+    auto i8PtrTy = irBuilder.getPtrTy();
     auto preHdrSuccessor = preHdr->getUniqueSuccessor();
 
     // create and store cache
@@ -125,7 +125,7 @@ std::pair<llvm::Value*, llvm::Value*> LICMOptimizer::GenCreateCacheLogic(
 void LICMOptimizer::GenCheckAndUseCacheLogic(IRBuilder2& irBuilder, llvm::Value* vmCachePtr,
     llvm::Value* outerTICachePtr, const VirtualCallInfo4LICM& virtualCallInfo4LICM)
 {
-    auto i8PtrTy = irBuilder.getInt8PtrTy();
+    auto i8PtrTy = irBuilder.getPtrTy();
     auto lookupVirtualInst = virtualCallInfo4LICM.lookupVirtualInst;
     auto getOuterTypeInst = virtualCallInfo4LICM.getOuterTypeInst;
     auto prepForVirtualCallBB = virtualCallInfo4LICM.prepForVirtualCallBB;

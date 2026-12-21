@@ -296,7 +296,7 @@ uint64_t GetTypeAlignment(const CGModule& cgMod, const CHIR::Type& ty)
 
 uint64_t GetTypeAlignment(const CGModule& cgMod, llvm::Type& ty)
 {
-    return cgMod.GetLLVMModule()->getDataLayout().getABITypeAlignment(&ty);
+    return cgMod.GetLLVMModule()->getDataLayout().getABITypeAlign(&ty).value();
 }
 
 bool IsZeroSizedTypeInC(const CGModule& cgMod, const CHIR::Type& chirTy)

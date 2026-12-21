@@ -10,7 +10,7 @@
 #include "llvm/IR/IRBuilder.h"
 #include "llvm/IR/Module.h"
 #include "llvm/IR/CJStructTypeGCInfo.h"
-#include "llvm/Support/Host.h"
+#include "llvm/TargetParser/Host.h"
 #include "llvm/Transforms/Utils/Local.h"
 
 #include "Base/CGTypes/CGArrayType.h"
@@ -129,7 +129,7 @@ public:
 
     llvm::Constant* GetOrInsertBitMap(const std::string& bitStr, const std::string& name = "")
     {
-        return commonBitMap->getOrInsertBitMap(bitStr, llvm::Type::getInt8PtrTy(cgCtx->GetLLVMContext()), name);
+        return commonBitMap->getOrInsertBitMap(bitStr, llvm::PointerType::getUnqual(cgCtx->GetLLVMContext()), name);
     }
 
 #ifdef CANGJIE_CODEGEN_CJNATIVE_BACKEND
@@ -193,9 +193,17 @@ public:
         return it != valuesToLoad.end() ? std::optional(it->second) : std::nullopt;
     }
 
-    inline void SetBoxedValuesToLoad(const Cangjie::CHIR::Value* chirValue, llvm::Type* type, llvm::Value* value)
+    inline void SetBoxedValuesToLoad(
+        const Cangjie::CHIR::Value* chirValue, llvm::Type* type, llvm::Value* value, llvm::Type* elemType)
     {
+        boxedValueElemTypes[chirValue] = elemType;
         boxedValuesToLoad[chirValue] = std::make_pair(type, value);
+    }
+
+    llvm::Type* GetBoxedValueElemType(const Cangjie::CHIR::Value* chirValue) const
+    {
+        auto it = boxedValueElemTypes.find(chirValue);
+        return it != boxedValueElemTypes.end() ? it->second : nullptr;
     }
 
     std::optional<std::pair<llvm::Type*, llvm::Value*>> GetBoxedValuesToLoad(const Cangjie::CHIR::Value* chirValue)
@@ -308,6 +316,8 @@ private:
     std::unordered_map<const Cangjie::CHIR::Value*, CGValue*> valueMapping;
     std::unordered_map<const Cangjie::CHIR::Value*, std::pair<llvm::Type*, llvm::Value*>> valuesToLoad;
     std::unordered_map<const Cangjie::CHIR::Value*, std::pair<llvm::Type*, llvm::Value*>> boxedValuesToLoad;
+    // Pointee type of the boxed value (opaque pointers no longer carry it).
+    std::unordered_map<const Cangjie::CHIR::Value*, llvm::Type*> boxedValueElemTypes;
     std::unordered_set<std::string> linkNameUsedInMeta;
     std::vector<std::unique_ptr<CGValue>> allocatedCGValues;
     std::vector<llvm::GlobalVariable*> externalExtensionDefs;

@@ -126,7 +126,7 @@ void CreateUnwindBlockForTryCatchWrapper(
     auto& cgCtx = irBuilder.GetCGContext();
     // Generate IR for landPadBb BasicBlock
     auto landingPad = irBuilder.CreateLandingPad(CGType::GetLandingPadType(cgCtx.GetLLVMContext()), 0);
-    landingPad->addClause(llvm::Constant::getNullValue(irBuilder.getInt8PtrTy()));
+    landingPad->addClause(llvm::Constant::getNullValue(irBuilder.getPtrTy()));
     auto exceptionObjWrapper = irBuilder.CallExceptionIntrinsicGetExceptionValue();
     auto exceptionValue = irBuilder.CallPostThrowExceptionIntrinsic(exceptionObjWrapper);
     // Create basicBlocks for catching Exception and Error, These BBs need to be inserted under the LandingPad.
@@ -171,7 +171,7 @@ void CreateUnwindBlockForTryCatchWrapper(
     // 3. rethrow
     irBuilder.SetInsertPoint(rethowBb);
     auto landingPad1 = irBuilder.CreateLandingPad(CGType::GetLandingPadType(cgCtx.GetLLVMContext()), 0);
-    landingPad1->addClause(llvm::Constant::getNullValue(irBuilder.getInt8PtrTy()));
+    landingPad1->addClause(llvm::Constant::getNullValue(irBuilder.getPtrTy()));
     if (needAtexitCallbacks) {
         irBuilder.CreateExecAtExitCallbacksCall();
     }
@@ -317,7 +317,7 @@ void CollectDependentPackages(llvm::Function& func, std::vector<std::string>& gi
         SPECIAL_NAME_FOR_INIT_FLAG_RESET_FUNCTION + MANGLE_FUNC_PARAM_TYPE_PREFIX + MANGLE_VOID_TY_SUFFIX;
     const std::string CALL_DEPENDENT_PACKAGES_INITS_SUFFIX =
         SPECIAL_NAME_FOR_IMPORTS_INIT_FUNCTION + MANGLE_FUNC_PARAM_TYPE_PREFIX + MANGLE_VOID_TY_SUFFIX;
-    for (auto& block : func.getBasicBlockList()) {
+    for (auto& block : func) {
         for (auto& inst : block) {
             auto ci = llvm::dyn_cast<llvm::CallInst>(&inst);
             if (!ci) {
@@ -333,7 +333,7 @@ void CollectDependentPackages(llvm::Function& func, std::vector<std::string>& gi
             auto calleeSuffix = calleeName.str().substr(calleeNamePrefixSize);
             if (calleeSuffix == CALL_DEPENDENT_PACKAGES_INITS_SUFFIX) {
                 CollectDependentPackages(*callee, giList);
-            } else if (calleeName.startswith(MANGLE_CANGJIE_PREFIX + MANGLE_GLOBAL_PACKAGE_INIT_PREFIX)) {
+            } else if (calleeName.starts_with(MANGLE_CANGJIE_PREFIX + MANGLE_GLOBAL_PACKAGE_INIT_PREFIX)) {
                 giList.emplace_back(calleePrefix + CALL_DEPENDENT_PACKAGE_INIT_SUFFIX);
             }
         }
@@ -410,13 +410,13 @@ void RegisterExceptionRaiser(CGModule& cgMod)
         CJC_ASSERT(bb != nullptr);
         IRBuilder2 irBuilder(cgMod);
         irBuilder.SetInsertPoint(bb->getTerminator());
-        auto int8PtrType = llvm::Type::getInt8PtrTy(llvmCtx);
+        auto int8PtrType = llvm::PointerType::getUnqual(llvmCtx);
         auto chirFunc = cgMod.GetCGContext().GetCGPkgContext().FindCHIRGlobalValue("rt$ThrowImplicitException");
         auto func = cgMod.GetOrInsertCGFunction(chirFunc)->GetRawFunction();
         auto param = irBuilder.CreateBitCast(func, int8PtrType);
         // declare void @cj_register_implicit_exception_raisers(i8*)
         llvm::Function* registerExceptionFunc =
-            llvm::Intrinsic::getDeclaration(module, llvm::Intrinsic::cj_register_implicit_exception_raisers);
+            llvm::Intrinsic::getOrInsertDeclaration(module, llvm::Intrinsic::cj_register_implicit_exception_raisers);
         (void)irBuilder.LLVMIRBuilder2::CreateCall(registerExceptionFunc, {param});
     }
 }
@@ -438,7 +438,7 @@ void CreatePackageInitResetFunction(CGModule& cgMod)
          * }
          */
         IRBuilder2 irBuilder(cgMod);
-        auto functionType = llvm::FunctionType::get(irBuilder.getVoidTy(), {irBuilder.getInt8PtrTy()}, false);
+        auto functionType = llvm::FunctionType::get(irBuilder.getVoidTy(), {irBuilder.getPtrTy()}, false);
         auto func = cgMod.GetOrInsertFunction(funcName, functionType);
         func->arg_begin()->setName("param");
         AddFnAttr(func, llvm::Attribute::NoInline);
@@ -469,12 +469,12 @@ void CreatePackageInitResetFunction(CGModule& cgMod)
             CJC_NULLPTR_CHECK(gvInitFunc);
             (void)irBuilder.CreateCallOrInvoke(gvInitFunc, {});
 
-            auto cFuncType = llvm::FunctionType::get(irBuilder.getVoidTy(), {irBuilder.getInt8PtrTy()}, false);
+            auto cFuncType = llvm::FunctionType::get(irBuilder.getVoidTy(), {irBuilder.getPtrTy()}, false);
             auto param = llvm::StructType::getTypeByName(llvmMod->getContext(), "struct._param");
             if (!param) {
                 param = llvm::StructType::create(llvmMod->getContext(), "struct._param");
             }
-            SetStructTypeBody(param, std::vector<llvm::Type*>{cFuncType->getPointerTo(), irBuilder.getInt8PtrTy()});
+            SetStructTypeBody(param, std::vector<llvm::Type*>{cFuncType->getPointerTo(), irBuilder.getPtrTy()});
             /// Add a wrapper function for the CFunc (for details see GetIndirectCFuncCallWrapper).
             auto wrapperFunc = GetGVResetCallBack(cgMod, cFuncType);
             auto castParam = irBuilder.CreateBitCast(func->arg_begin(), param->getPointerTo());
@@ -499,7 +499,7 @@ void CreateLLVMUsedGVs(const CGModule& cgMod)
         return;
     }
 
-    auto i8pTy = llvm::Type::getInt8PtrTy(cgMod.GetLLVMContext());
+    auto i8pTy = llvm::PointerType::getUnqual(cgMod.GetLLVMContext());
     std::vector<llvm::Constant*> gvOrGFs{};
     gvOrGFs.reserve(llvmUsedGVs.size());
     for (const auto& gvName : llvmUsedGVs) {
@@ -619,8 +619,8 @@ void InlineFunction(CGModule& cgMod)
     auto findAllocInstOfThisWithoutTI = [](llvm::Function* function) -> llvm::Instruction* {
         llvm::Instruction* allocInstOfThisWithoutTI = nullptr;
         auto& entryBB = function->getEntryBlock();
-        for (auto& inst : entryBB.getInstList()) {
-            if (inst.getOpcode() == llvm::Instruction::Alloca && inst.getName().equals("this.debug.i")) {
+        for (auto& inst : entryBB) {
+            if (inst.getOpcode() == llvm::Instruction::Alloca && inst.getName() == "this.debug.i") {
                 allocInstOfThisWithoutTI = &inst;
             }
         }
@@ -640,7 +640,8 @@ void InlineFunction(CGModule& cgMod)
         auto sp = callee->getSubprogram();
         // step2: inline the call
         auto parentFunction = callBase->getFunction();
-        auto inlineRes = llvm::InlineFunction(*callBase, fnInfo, nullptr, false);
+        auto inlineRes = llvm::InlineFunction(*callBase, fnInfo, /*MergeAttributes=*/false, /*CalleeAAR=*/nullptr,
+            /*InsertLifetime=*/false);
         if (!inlineRes.isSuccess()) {
             Errorln(inlineRes.getFailureReason());
             CJC_ASSERT(false && "Can't be inlined.");
@@ -657,7 +658,7 @@ void InlineFunction(CGModule& cgMod)
         // step3: update the dbgDeclare of 'this'
         llvm::Value* thisWithTI = nullptr;
         for (auto& arg : parentFunction->args()) {
-            if (arg.getName().equals("this.withTI")) {
+            if (arg.getName() == "this.withTI") {
                 thisWithTI = &arg;
                 break;
             }
@@ -780,7 +781,7 @@ llvm::GlobalVariable* FindOrCreateStringBuffer(llvm::Module& mod, const std::str
 void InitializeCjStringLiteral(const CGModule& cgMod)
 {
     auto& ctx = cgMod.GetLLVMContext();
-    auto int8PtrType = llvm::Type::getInt8PtrTy(ctx);
+    auto int8PtrType = llvm::PointerType::getUnqual(ctx);
     auto int32Type = llvm::Type::getInt32Ty(ctx);
     auto int64Type = llvm::Type::getInt64Ty(ctx);
 
@@ -824,7 +825,7 @@ void InitializeCjStringLiteral(const CGModule& cgMod)
         auto* gvRawData = FindOrCreateStringBuffer(
             *cgMod.GetLLVMModule(), cjStringIter.second, arrayKlassInfo, int8PtrType, int64Type);
         auto i8Ptr = llvm::ConstantExpr::getBitCast(gvRawData, int8PtrType);
-        auto i8PtrAddr1 = llvm::ConstantExpr::getAddrSpaceCast(i8Ptr, llvm::Type::getInt8PtrTy(ctx, 1u));
+        auto i8PtrAddr1 = llvm::ConstantExpr::getAddrSpaceCast(i8Ptr, llvm::PointerType::get(ctx, 1u));
         auto dataStart = llvm::ConstantInt::getSigned(int32Type, 0);
         auto strSize = llvm::ConstantInt::getSigned(int32Type, static_cast<int32_t>(cjStringIter.second.size()));
         // in LLVM IR:

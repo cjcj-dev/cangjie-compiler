@@ -50,7 +50,7 @@ llvm::Type* CGStructType::GenLLVMType()
     for (auto& memberVarType : memberVarTypes) {
         auto cgType = CGType::GetOrCreate(cgMod, memberVarType);
         auto& fieldType = fieldTypes.emplace_back(cgType->GetLLVMType());
-        if (IsCFunc(*memberVarType) && IsLitStructPtrType(fieldType)) {
+        if (IsCFunc(*memberVarType) && cgType->IsIncompleteCFuncPtr()) {
             litStructPtrIdx.emplace_back(idx);
         }
         idx++;
@@ -87,7 +87,7 @@ void CGStructType::CalculateSizeAndAlign()
     if (auto structType = llvm::dyn_cast<llvm::StructType>(llvmType)) {
         auto layOut = cgMod.GetLLVMModule()->getDataLayout();
         size = layOut.getTypeAllocSize(structType);
-        align = layOut.getABITypeAlignment(structType);
+        align = layOut.getABITypeAlign(structType).value();
     }
 }
 

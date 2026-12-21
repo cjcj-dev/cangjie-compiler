@@ -664,7 +664,7 @@ std::string EnumMetadataInfo::GenerateCtorFn(
         argTypes.emplace_back(llvm::Type::getInt32Ty(module.GetLLVMContext()));
         argTypes.emplace_back(typeInfoType->getPointerTo()->getPointerTo());
         llvm::FunctionType* ctorFn =
-            llvm::FunctionType::get(llvm::Type::getInt8PtrTy(module.GetLLVMContext()), argTypes, false);
+            llvm::FunctionType::get(llvm::PointerType::getUnqual(module.GetLLVMContext()), argTypes, false);
         getTiFn = llvm::Function::Create(ctorFn, llvm::Function::PrivateLinkage, funcName, module.GetLLVMModule());
         getTiFn->addFnAttr("native-interface-fn");
         getTiFn->setUnnamedAddr(llvm::GlobalValue::UnnamedAddr::Global);
@@ -679,7 +679,7 @@ std::string EnumMetadataInfo::GenerateCtorFn(
         } else {
             ti = module.GetOrCreateEnumCtorTIOrTT(*chirEnumType, index);
         }
-        llvm::Value* bitcastedValue = irBuilder.CreateBitCast(ti, llvm::Type::getInt8PtrTy(module.GetLLVMContext()));
+        llvm::Value* bitcastedValue = irBuilder.CreateBitCast(ti, llvm::PointerType::getUnqual(module.GetLLVMContext()));
         irBuilder.CreateRet(bitcastedValue);
     }
     return funcName;

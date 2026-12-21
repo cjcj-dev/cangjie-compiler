@@ -43,12 +43,12 @@ inline void AddRetAttr(llvm::CallBase* callBase, llvm::Attribute::AttrKind kind)
     AddAttributeAtIndex(callBase, llvm::AttributeList::ReturnIndex, kind);
 }
 
-inline void AddSRetAttribute(llvm::CallBase* call)
+inline void AddSRetAttribute(llvm::CallBase* call, llvm::Type* type)
 {
     auto retType = call->arg_begin()->get()->getType();
     CJC_ASSERT(retType->isPointerTy());
+    CJC_NULLPTR_CHECK(type);
 #ifdef CANGJIE_CODEGEN_CJNATIVE_BACKEND
-    auto type = GetPointerElementType(retType);
     auto sRetAttr = llvm::Attribute::getWithStructRetType(call->getContext(), type);
     AddParamAttr(call, 0, sRetAttr);
 #endif
@@ -107,23 +107,23 @@ inline void AddRetAttr(llvm::Function* func, llvm::Attribute::AttrKind kind)
 
 /********* Attribute adder for llvm::Argument *********/
 
-inline void AddSRetAttribute(llvm::Argument* value)
+inline void AddSRetAttribute(llvm::Argument* value, llvm::Type* type)
 {
     CJC_ASSERT(value->getType()->isPointerTy());
-    auto type = GetPointerElementType(value->getType());
+    CJC_NULLPTR_CHECK(type);
 #ifdef CANGJIE_CODEGEN_CJNATIVE_BACKEND
     auto sRet = llvm::Attribute::getWithStructRetType(value->getContext(), type);
     value->addAttr(sRet);
 #endif
 }
 
-inline void AddByValAttribute(llvm::Argument* value, uint64_t align = 8)
+inline void AddByValAttribute(llvm::Argument* value, llvm::Type* byValType, uint64_t align = 8)
 {
     CJC_ASSERT(value->getType()->isPointerTy());
-    CJC_ASSERT(GetPointerElementType(value->getType())->isStructTy());
+    CJC_ASSERT(byValType && byValType->isStructTy());
 #ifdef CANGJIE_CODEGEN_CJNATIVE_BACKEND
     auto& llvmCtx = value->getContext();
-    auto byValAttr = llvm::Attribute::getWithByValType(llvmCtx, GetPointerElementType(value->getType()));
+    auto byValAttr = llvm::Attribute::getWithByValType(llvmCtx, byValType);
     value->addAttr(byValAttr);
     auto alignAttr = llvm::Attribute::getWithAlignment(llvmCtx, llvm::Align(align));
     value->addAttr(alignAttr);
@@ -143,7 +143,8 @@ inline bool ShouldReturnVoid(const CHIR::Function& func)
         });
 }
 
-inline void SetSRetAttrForStructReturnType(const CHIR::FuncType& chirFuncTy, llvm::Function& llvmFunc)
+inline void SetSRetAttrForStructReturnType(
+    const CHIR::FuncType& chirFuncTy, llvm::Function& llvmFunc, llvm::Type* sretType)
 {
     bool shouldSetSRet = false;
 #ifdef CANGJIE_CODEGEN_CJNATIVE_BACKEND
@@ -159,7 +160,9 @@ inline void SetSRetAttrForStructReturnType(const CHIR::FuncType& chirFuncTy, llv
 
     if (!llvmFunc.arg_empty() && shouldSetSRet) {
         llvmFunc.arg_begin()->addAttr(llvm::Attribute::NoAlias);
-        AddSRetAttribute(llvmFunc.arg_begin());
+        // A CFunc already carries its ABI sret type; otherwise it is the CodeGen type of the CHIR return type.
+        auto existing = llvmFunc.getParamStructRetType(0);
+        AddSRetAttribute(llvmFunc.arg_begin(), existing ? existing : sretType);
     }
 }
 } // namespace CodeGen

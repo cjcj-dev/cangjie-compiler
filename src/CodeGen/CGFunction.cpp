@@ -54,7 +54,7 @@ void CreateFunctionWrapperForNormalCases(
         builder.CreateBr(bb);
         builder.SetInsertPoint(bb);
     }
-    auto p1i8 = builder.getInt8PtrTy(1);
+    auto p1i8 = builder.getPtrTy(1);
     auto thisValOffset = cgType.HasSRet() ? 1U : 0U;
     auto thisVal = wrapperF->getArg(thisValOffset);
     thisVal->setName("this.withTI");
@@ -232,7 +232,8 @@ bool CompareType(llvm::Type* t1, llvm::Type* t2)
     } else if (t1->isStructTy()) {
         return t1->getStructName() > t2->getStructName();
     } else if (t1->isPointerTy()) {
-        return CompareType(GetPointerElementType(t1), GetPointerElementType(t2));
+        // Opaque pointers only differ by address space.
+        return t1->getPointerAddressSpace() > t2->getPointerAddressSpace();
     } else {
         return t1 > t2;
     }
@@ -292,8 +293,8 @@ void CGFunction::EraseReplaceableAlloca(const CGModule& cgModule, llvm::Function
         if (!llvm::isa<llvm::AllocaInst>(inst)) {
             return false;
         }
-        auto type = inst.getType();
-        bool isUnit = IsStructPtrType(type) && GetCodeGenTypeName(GetPointerElementType(type)) == UNIT_TYPE_STR;
+        auto type = llvm::cast<llvm::AllocaInst>(inst).getAllocatedType();
+        bool isUnit = type->isStructTy() && GetCodeGenTypeName(type) == UNIT_TYPE_STR;
         return isUnit;
     };
     for (auto& inst : function.getEntryBlock()) {

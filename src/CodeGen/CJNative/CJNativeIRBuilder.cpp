@@ -205,7 +205,7 @@ std::vector<llvm::Value*> IRBuilder2::FixFuncArgs(const CGFunctionType& calleeTy
                 (void)argsVal.emplace_back(basePtr);
             } else {
                 auto addrspace = paramType.GetAddrspace();
-                auto i8PtrTy = llvm::Type::getInt8PtrTy(cgMod.GetLLVMContext(), addrspace);
+                auto i8PtrTy = llvm::PointerType::get(cgMod.GetLLVMContext(), addrspace);
                 auto basePtrVal = llvm::Constant::getNullValue(i8PtrTy);
                 if (!isGlobalStructArgNeedsTagging(idx) && !applyWrapper->GetArgs()[idx]->IsLocalVar()) {
                     basePtrVal = llvm::ConstantExpr::getIntToPtr(
@@ -279,7 +279,7 @@ namespace {
 llvm::Value* CreateSRetGeneric(IRBuilder2& irBuilder, const CGType& returnCGType, const CHIR::Type& retValType)
 {
     llvm::Value* allocaForRetVal = irBuilder.CreateEntryAlloca(returnCGType);
-    irBuilder.CreateStore(llvm::ConstantPointerNull::get(irBuilder.getInt8PtrTy(1U)), allocaForRetVal);
+    irBuilder.CreateStore(llvm::ConstantPointerNull::get(irBuilder.getPtrTy(1U)), allocaForRetVal);
     auto [prepareForNonRefBB, endBB] = Vec2Tuple<2>(irBuilder.CreateAndInsertBasicBlocks({"prepNRSRet", "end"}));
     auto ti = irBuilder.CreateTypeInfo(retValType);
     irBuilder.CreateCondBr(irBuilder.CreateTypeInfoIsReferenceCall(retValType), endBB, prepareForNonRefBB);
@@ -312,7 +312,7 @@ llvm::Value* IRBuilder2::CreateSRetForUnknownSize(const CHIR::Type& returnCHIRTy
     if (returnCHIRType.IsGeneric()) {
         // generate a pointer to ti memory
         allocaForRetVal = CreateEntryAlloca(returnCGType);
-        CreateStore(llvm::ConstantPointerNull::get(getInt8PtrTy(1U)), allocaForRetVal);
+        CreateStore(llvm::ConstantPointerNull::get(getPtrTy(1U)), allocaForRetVal);
         auto retValCGType = CGType::GetOrCreate(cgMod, &retValType);
         if (!retValCGType->IsReference()) {
             std::vector<llvm::Value*> parameters{CreateTypeInfo(retValType), GetLayoutSize_32(retValType)};
@@ -533,7 +533,7 @@ bool IRBuilder2::IsGlobalVariableBasePtr(llvm::Value* val) const
 llvm::Instruction* IRBuilder2::CallGCRead(std::vector<llvm::Value*> args)
 {
     // Func: i8 addr1* @llvm.cj.gcread.ref(i8 addr1* baseObj, i8 addr1*addr1* place)
-    auto func = llvm::Intrinsic::getDeclaration(cgMod.GetLLVMModule(), llvm::Intrinsic::cj_gcread_ref);
+    auto func = llvm::Intrinsic::getOrInsertDeclaration(cgMod.GetLLVMModule(), llvm::Intrinsic::cj_gcread_ref);
     ConvertArgsType(*this, func, args);
     return CreateCall(func, args);
 }
@@ -541,7 +541,7 @@ llvm::Instruction* IRBuilder2::CallGCRead(std::vector<llvm::Value*> args)
 llvm::Instruction* IRBuilder2::CallGCReadWeakRef(std::vector<llvm::Value*> args)
 {
     // Func: i8 addr1* @llvm.cj.gcread.weakref(i8 addr1* baseObj, i8 addr1*addr1* place)
-    auto func = llvm::Intrinsic::getDeclaration(cgMod.GetLLVMModule(), llvm::Intrinsic::cj_gcread_weakref);
+    auto func = llvm::Intrinsic::getOrInsertDeclaration(cgMod.GetLLVMModule(), llvm::Intrinsic::cj_gcread_weakref);
     ConvertArgsType(*this, func, args);
     return CreateCall(func, args);
 }
@@ -549,7 +549,7 @@ llvm::Instruction* IRBuilder2::CallGCReadWeakRef(std::vector<llvm::Value*> args)
 llvm::Instruction* IRBuilder2::CallGCReadAgg(llvm::StructType* structType, std::vector<llvm::Value*> args)
 {
     // Func: void @llvm.cj.gcread.struct(i8 addr1* baseObj, i8 addr1* dst, i8 addr1*/ i8* src, i64 length)
-    auto func = llvm::Intrinsic::getDeclaration(cgMod.GetLLVMModule(), llvm::Intrinsic::cj_gcread_struct, {GetSizetLLVMType()});
+    auto func = llvm::Intrinsic::getOrInsertDeclaration(cgMod.GetLLVMModule(), llvm::Intrinsic::cj_gcread_struct, {GetSizetLLVMType()});
     args[3] = CreateZExtOrTrunc(args[3], GetSizetLLVMType());
     ConvertArgsType(*this, func, args);
     auto inst = CreateCall(func, args);
@@ -564,7 +564,7 @@ llvm::Instruction* IRBuilder2::CallGCReadStaticRef(const std::vector<llvm::Value
 {
     // Func: void @llvm.cj.gcread.static.ref(i8 addr1** val)
     return CreateCall(
-        llvm::Intrinsic::getDeclaration(cgMod.GetLLVMModule(), llvm::Intrinsic::cj_gcread_static_ref), args);
+        llvm::Intrinsic::getOrInsertDeclaration(cgMod.GetLLVMModule(), llvm::Intrinsic::cj_gcread_static_ref), args);
 }
 
 llvm::Instruction* IRBuilder2::CallGCReadStaticAgg(llvm::StructType* type, std::vector<llvm::Value*> args)
@@ -573,7 +573,7 @@ llvm::Instruction* IRBuilder2::CallGCReadStaticAgg(llvm::StructType* type, std::
     // 3 arguments.
     CJC_ASSERT(args.size() == 3);
     llvm::LLVMContext& ctx = getContext();
-    auto func = llvm::Intrinsic::getDeclaration(cgMod.GetLLVMModule(), llvm::Intrinsic::cj_gcread_static_struct, {GetSizetLLVMType()});
+    auto func = llvm::Intrinsic::getOrInsertDeclaration(cgMod.GetLLVMModule(), llvm::Intrinsic::cj_gcread_static_struct, {GetSizetLLVMType()});
     args[2] = CreateZExtOrTrunc(args[2], GetSizetLLVMType());
     auto typeName = GetCodeGenTypeName(type);
     auto meta = llvm::MDTuple::get(ctx, {llvm::MDString::get(ctx, typeName)});
@@ -591,7 +591,7 @@ llvm::Instruction* IRBuilder2::CallGCWrite(std::vector<llvm::Value*> args, Modal
     auto intrinsic = writeKind == ModalWriteKind::MAYBE_LOCAL ? llvm::Intrinsic::cj_maybe_local_write_ref
                      : (writeKind == ModalWriteKind::DEMODE ? llvm::Intrinsic::cj_demode_write_ref
                         : llvm::Intrinsic::cj_gcwrite_ref);
-    auto func = llvm::Intrinsic::getDeclaration(cgMod.GetLLVMModule(), intrinsic);
+    auto func = llvm::Intrinsic::getOrInsertDeclaration(cgMod.GetLLVMModule(), intrinsic);
     ConvertArgsType(*this, func, args);
     return CreateCall(func, args);
 }
@@ -605,9 +605,9 @@ llvm::Instruction* IRBuilder2::CallGCWriteAgg(llvm::StructType* structType, std:
         return nullptr;
     }
     // real type of third parameter: args[2]->getType()
-    llvm::Type* type = llvm::Type::getInt8PtrTy(GetLLVMContext(), args[2]->getType()->getPointerAddressSpace());
+    llvm::Type* type = llvm::PointerType::get(GetLLVMContext(), args[2]->getType()->getPointerAddressSpace());
     // Func: void @llvm.cj.gcwrite.struct(i8 addr1* baseObj, i8 addr1* dst, i8 addr1*/ i8* src, i64 length)
-    auto func = llvm::Intrinsic::getDeclaration(cgMod.GetLLVMModule(), llvm::Intrinsic::cj_gcwrite_struct, {type, GetSizetLLVMType()});
+    auto func = llvm::Intrinsic::getOrInsertDeclaration(cgMod.GetLLVMModule(), llvm::Intrinsic::cj_gcwrite_struct, {type, GetSizetLLVMType()});
     args[3] = CreateZExtOrTrunc(args[3], GetSizetLLVMType());
     ConvertArgsType(*this, func, args);
     auto inst = CreateCall(func, args);
@@ -622,7 +622,7 @@ llvm::Instruction* IRBuilder2::CallGCWriteStaticRef(const std::vector<llvm::Valu
 {
     // Func: void @llvm.cj.gcwrite.static(i8 addr1* val, i8 addr1** place)
     return CreateCall(
-        llvm::Intrinsic::getDeclaration(cgMod.GetLLVMModule(), llvm::Intrinsic::cj_gcwrite_static_ref), args);
+        llvm::Intrinsic::getOrInsertDeclaration(cgMod.GetLLVMModule(), llvm::Intrinsic::cj_gcwrite_static_ref), args);
 }
 
 llvm::Instruction* IRBuilder2::CallGCWriteStaticAgg(llvm::StructType* type, std::vector<llvm::Value*> args)
@@ -635,7 +635,7 @@ llvm::Instruction* IRBuilder2::CallGCWriteStaticAgg(llvm::StructType* type, std:
         return nullptr;
     }
     llvm::LLVMContext& ctx = getContext();
-    auto func = llvm::Intrinsic::getDeclaration(
+    auto func = llvm::Intrinsic::getOrInsertDeclaration(
         cgMod.GetLLVMModule(), static_cast<llvm::Intrinsic::ID>(llvm::Intrinsic::cj_gcwrite_static_struct), {GetSizetLLVMType()});
     args[2] = CreateZExtOrTrunc(args[2], GetSizetLLVMType());
     auto typeName = GetCodeGenTypeName(type);
@@ -758,7 +758,7 @@ llvm::Instruction* EmitStoreDispatchedOnRefness(IRBuilder2& irBuilder, const Sto
     auto [handleRefBB, handleNonRefBB, exitBB] = Vec2Tuple<3>(irBuilder.CreateAndInsertBasicBlocks(
         {GenNameForBB("handle_store_ref"), GenNameForBB("handle_store_non_ref"), GenNameForBB("store_exit")}));
     auto destAddr = irBuilder.CreateBitCast(store.destAddr,
-        irBuilder.getInt8PtrTy(1U)->getPointerTo(store.destAddr->getType()->getPointerAddressSpace()));
+        irBuilder.getPtrTy(1U)->getPointerTo(store.destAddr->getType()->getPointerAddressSpace()));
     irBuilder.CreateCondBr(irBuilder.CreateTypeInfoIsReferenceCall(destChirType), handleRefBB, handleNonRefBB);
 
     irBuilder.SetInsertPoint(handleRefBB);
@@ -871,7 +871,7 @@ llvm::Instruction* EmitVArrayFieldWriteBarrier(IRBuilder2& irBuilder, const Stor
         return irBuilder.CallGCWriteAgg(
             elemCGType->GetLayoutType(), {store.fieldOwnerPtr, store.destAddr, store.val, size});
     }
-    auto align = llvm::Align(dataLayout.getABITypeAlignment(elemCGType->GetLLVMType()));
+    auto align = dataLayout.getABITypeAlign(elemCGType->GetLLVMType());
     return irBuilder.CreateMemCpy(store.destAddr, align, store.val, align, size);
 }
 
@@ -923,14 +923,15 @@ llvm::Instruction* EmitVArrayCopy(IRBuilder2& irBuilder, const StoreLowering& st
     auto elemLLVMType = store.valType->GetPointerElementType()->GetLLVMType();
     const auto& dataLayout = irBuilder.GetLLVMModule()->getDataLayout();
     auto size = irBuilder.getInt64(dataLayout.getTypeAllocSize(elemLLVMType));
-    auto align = llvm::Align(dataLayout.getABITypeAlignment(elemLLVMType));
+    auto align = dataLayout.getABITypeAlign(elemLLVMType);
     return irBuilder.CreateMemCpy(store.destAddr, align, store.val, align, size);
 }
 
 bool IsFuncPtrStoredAsOpaqueStructPtr(const StoreLowering& store)
 {
-    return IsFuncPtrType(store.val->getType()) &&
-        IsLitStructPtrType(GetPointerElementType(store.destAddr->getType()));
+    auto destCGType = store.cgDestAddr.GetCGType();
+    return store.valType != nullptr && store.valType->IsFuncPtrType() && destCGType != nullptr &&
+        destCGType->IsPointerType() && destCGType->GetPointerElementType()->IsIncompleteCFuncPtr();
 }
 
 llvm::Instruction* EmitFuncPtrStore(IRBuilder2& irBuilder, const StoreLowering& store)
@@ -1039,7 +1040,7 @@ llvm::Value* IRBuilder2::CreateLoad(llvm::Type* elementType, llvm::Value* addr, 
     if (elementType->isArrayTy()) {
         auto tempVal = CreateEntryAlloca(elementType);
         auto size = getInt64(GetLLVMModule()->getDataLayout().getTypeAllocSize(elementType));
-        auto align = llvm::Align(GetLLVMModule()->getDataLayout().getABITypeAlignment(elementType));
+        auto align = GetLLVMModule()->getDataLayout().getABITypeAlign(elementType);
         (void)CreateMemCpy(tempVal, align, addr, align, size);
         return tempVal;
     }
@@ -1066,7 +1067,7 @@ llvm::Value* IRBuilder2::CreateLoad(llvm::Type* elementType, llvm::Value* addr, 
             if (auto base = GetCGContext().GetBasePtrOf(addr)) {
                 refVal = CallGCRead({base, addr});
             } else {
-                auto i8PtrTy = getInt8PtrTy(1);
+                auto i8PtrTy = getPtrTy(1);
                 auto addrFixedType = i8PtrTy->getPointerTo(addr->getType()->getPointerAddressSpace());
                 auto casetedAddr = CreateBitCast(addr, addrFixedType);
                 refVal = LLVMIRBuilder2::CreateLoad(i8PtrTy, casetedAddr);
@@ -1078,10 +1079,10 @@ llvm::Value* IRBuilder2::CreateLoad(llvm::Type* elementType, llvm::Value* addr, 
             auto valueVal = CallIntrinsicAllocaGeneric({ti, tiSize}, elemCHIRType->IsLocalRegion());
             if (auto base = GetCGContext().GetBasePtrOf(addr)) {
                 CallGCReadGeneric({valueVal, base, addr, tiSize});
-            } else if (addr->getType() == getInt8PtrTy()) {
+            } else if (addr->getType() == getPtrTy()) {
                 CallGCWriteGenericPayload({valueVal, addr, tiSize});
             } else {
-                auto i8PtrTy = getInt8PtrTy(1U);
+                auto i8PtrTy = getPtrTy(1U);
                 CJC_ASSERT(addr->getType() == i8PtrTy->getPointerTo());
                 CallIntrinsicAssignGeneric(
                     {valueVal, LLVMIRBuilder2::CreateLoad(i8PtrTy, addr), ti}, elemCHIRType->IsLocalRegion());
@@ -1098,10 +1099,10 @@ llvm::Value* IRBuilder2::CreateLoad(llvm::Type* elementType, llvm::Value* addr, 
             auto valueVal = CallIntrinsicAllocaGeneric({tiOfElement, tiSize}, elemCHIRType->IsLocalRegion());
             if (auto base = GetCGContext().GetBasePtrOf(addr)) {
                 CallGCReadGeneric({valueVal, base, addr, tiSize});
-            } else if (addr->getType() == getInt8PtrTy()) {
+            } else if (addr->getType() == getPtrTy()) {
                 CallGCWriteGenericPayload({valueVal, addr, tiSize});
             } else {
-                auto i8PtrTy = getInt8PtrTy(1U);
+                auto i8PtrTy = getPtrTy(1U);
                 CJC_ASSERT(addr->getType() == i8PtrTy->getPointerTo());
                 CallIntrinsicAssignGeneric(
                     {valueVal, LLVMIRBuilder2::CreateLoad(i8PtrTy, addr), tiOfElement}, elemCHIRType->IsLocalRegion());
@@ -1153,7 +1154,7 @@ llvm::CallInst* IRBuilder2::CreateCJMemSetStructWith0(llvm::AllocaInst* addr)
     SetCurrentDebugLocation(llvm::DebugLoc());
     auto res = CreateMemSet(addr, getInt8(0), size, align);
     SetCurrentDebugLocation(currentLoc);
-    auto cjMemsetFunc = llvm::Intrinsic::getDeclaration(
+    auto cjMemsetFunc = llvm::Intrinsic::getOrInsertDeclaration(
         GetLLVMModule(), llvm::Intrinsic::cj_memset, {*res->getFunctionType()->param_begin()});
     res->setCalledFunction(cjMemsetFunc);
     return res;
@@ -1229,7 +1230,7 @@ CGValue IRBuilder2::CreateGEP(
     CJC_NULLPTR_CHECK(eleType);
     llvm::Value* basePtr = GetCGContext().GetBasePtrOf(ret);
     bool hasSkippedTypeInfo = basePtr && !eleType->IsReference();
-    if (!basePtr && !eleType->GetSize() && ret->getType() == getInt8PtrTy(1U)) {
+    if (!basePtr && !eleType->GetSize() && ret->getType() == getPtrTy(1U)) {
         basePtr = ret;
     }
     // Sometimes we need to skip TypeInfo* at most 1 time.
@@ -1320,7 +1321,7 @@ llvm::Value* IRBuilder2::InitArrayFilledWithConstant(llvm::Value* array, const C
     auto arrPayloadPtr = GetPayloadFromObject(array);
     auto arrPtr = CreateBitCast(arrPayloadPtr, arrayType->getPointerTo(1u));
     auto arrDataPtr = CreateStructGEP(arrayType, arrPtr, 1);
-    auto i8PtrTy = getInt8PtrTy(1);
+    auto i8PtrTy = getPtrTy(1);
     auto srcArrI8Ptr = CreatePointerBitCastOrAddrSpaceCast(arrayConstant, i8PtrTy);
     auto dstArrI8Ptr = CreateBitCast(arrDataPtr, i8PtrTy);
     auto int64Type = llvm::Type::getInt64Ty(cgCtx.GetLLVMContext());
@@ -1334,7 +1335,7 @@ llvm::Value* IRBuilder2::InitArrayFilledWithConstant(llvm::Value* array, const C
 void IRBuilder2::CreateCopyTo(ArrayCopyToInfo arrayCopyToInfo)
 {
     auto i8Ty = llvm::Type::getInt8Ty(GetLLVMContext());
-    auto i8PtrTy = llvm::Type::getInt8PtrTy(GetLLVMContext(), 1u);
+    auto i8PtrTy = llvm::PointerType::get(GetLLVMContext(), 1u);
     auto srcArrPtr = CreateBitCast(arrayCopyToInfo.srcArrPtr, i8PtrTy);
     auto dstArrPtr = CreateBitCast(arrayCopyToInfo.dstArrPtr, i8PtrTy);
     auto srcArrI8Ptr = CreateGEP(i8Ty, srcArrPtr, arrayCopyToInfo.srcIndex);
@@ -1342,7 +1343,7 @@ void IRBuilder2::CreateCopyTo(ArrayCopyToInfo arrayCopyToInfo)
     auto elemCGType = arrayCopyToInfo.elemType;
 
     if (!elemCGType->GetSize()) {
-        auto func = llvm::Intrinsic::getDeclaration(
+        auto func = llvm::Intrinsic::getOrInsertDeclaration(
             GetLLVMModule(), static_cast<llvm::Intrinsic::ID>(llvm::Intrinsic::cj_array_copy_generic), {GetSizetLLVMType()});
         CreateCall(func->getFunctionType(), func,
             {arrayCopyToInfo.dstBP, dstArrI8Ptr, arrayCopyToInfo.srcBP, srcArrI8Ptr, CreateZExtOrTrunc(arrayCopyToInfo.dataSize, GetSizetLLVMType())});
@@ -1353,14 +1354,14 @@ void IRBuilder2::CreateCopyTo(ArrayCopyToInfo arrayCopyToInfo)
         bool isRefType = arrayCopyToInfo.elemType->GetLLVMType() == CGType::GetRefType(GetLLVMContext());
         auto copyToInstrinsic = isRefType ? llvm::Intrinsic::cj_array_copy_ref : llvm::Intrinsic::cj_array_copy_struct;
         auto func =
-            llvm::Intrinsic::getDeclaration(GetLLVMModule(), static_cast<llvm::Intrinsic::ID>(copyToInstrinsic), {GetSizetLLVMType()});
+            llvm::Intrinsic::getOrInsertDeclaration(GetLLVMModule(), static_cast<llvm::Intrinsic::ID>(copyToInstrinsic), {GetSizetLLVMType()});
         // llvm.cj.array.copyto(i8 addrspace(1)* destBP, i8 addrspace(1)* <dest>,
         //    i8 addrspace(1)* srcBP, i8
         // addrspace(1)* <src>,  i64 <len>)
         CreateCall(func->getFunctionType(), func,
             {arrayCopyToInfo.dstBP, dstArrI8Ptr, arrayCopyToInfo.srcBP, srcArrI8Ptr, CreateZExtOrTrunc(arrayCopyToInfo.dataSize, GetSizetLLVMType())});
     } else {
-        auto align = llvm::Align(GetLLVMModule()->getDataLayout().getPrefTypeAlignment(elemCGType->GetLLVMType()));
+        auto align = GetLLVMModule()->getDataLayout().getPrefTypeAlign(elemCGType->GetLLVMType());
         CreateMemMove(dstArrI8Ptr, align, srcArrI8Ptr, align, arrayCopyToInfo.dataSize); // Copy array data.
     }
 }
@@ -1386,7 +1387,7 @@ llvm::Value* IRBuilder2::CallArrayIntrinsicAllocWithConstantContent(llvm::Value*
 llvm::Value* IRBuilder2::AllocateArray(const CHIR::RawArrayType& rawArrayType, llvm::Value* length)
 {
     auto& llvmCtx = GetLLVMContext();
-    auto rawArrayTI = CreateBitCast(CreateTypeInfo(rawArrayType), llvm::Type::getInt8PtrTy(llvmCtx, 0));
+    auto rawArrayTI = CreateBitCast(CreateTypeInfo(rawArrayType), llvm::PointerType::get(llvmCtx, 0));
     auto int64Type = llvm::Type::getInt64Ty(llvmCtx);
     if (length->getType()->getIntegerBitWidth() < int64Type->getIntegerBitWidth()) {
         length = CreateSExt(length, int64Type);
@@ -1408,7 +1409,7 @@ llvm::Value* IRBuilder2::AllocateArray(const CHIR::RawArrayType& rawArrayType, l
 llvm::Function* IRBuilder2::GetArrayNonGenericElemMalloc(bool isLocal) const
 {
     auto gcArrayMallocFunc =
-        llvm::Intrinsic::getDeclaration(GetLLVMModule(), static_cast<unsigned>(
+        llvm::Intrinsic::getOrInsertDeclaration(GetLLVMModule(), static_cast<unsigned>(
             isLocal ? llvm::Intrinsic::cj_malloc_local_array : llvm::Intrinsic::cj_malloc_array));
     AddRetAttr(gcArrayMallocFunc, llvm::Attribute::NoAlias);
     return gcArrayMallocFunc;
@@ -1416,7 +1417,7 @@ llvm::Function* IRBuilder2::GetArrayNonGenericElemMalloc(bool isLocal) const
 
 llvm::Function* IRBuilder2::GetArrayGenericElemMalloc(bool isLocal) const
 {
-    auto gcArrayMallocFunc = llvm::Intrinsic::getDeclaration(
+    auto gcArrayMallocFunc = llvm::Intrinsic::getOrInsertDeclaration(
         GetLLVMModule(), static_cast<unsigned>(
             isLocal ? llvm::Intrinsic::cj_malloc_local_array_generic : llvm::Intrinsic::cj_malloc_array_generic));
     AddRetAttr(gcArrayMallocFunc, llvm::Attribute::NoAlias);
@@ -1471,7 +1472,7 @@ llvm::Value* IRBuilder2::CallArrayIntrinsicInitWithContent(const CHIR::RawArrayL
             if (IsTypeContainsRef(elemType->GetLLVMType())) {
                 CallGCWriteAgg(elemType->GetLayoutType(), {arrayV, elemPtr, elemValue, size});
             } else {
-                auto align = llvm::Align(layout.getABITypeAlignment(elemType->GetLLVMType()));
+                auto align = layout.getABITypeAlign(elemType->GetLLVMType());
                 CreateMemCpy(elemPtr, align, elemValue, align, size);
             }
         } else if (elemType->IsRefType()) {
@@ -1550,13 +1551,13 @@ llvm::Value* IRBuilder2::CreateLocalStringLiteral(const std::string& str)
         // The array payload is laid out as { i64 length, [N x i8] rawdata }; index 1 is the data.
         auto arrLayoutTy = static_cast<CGArrayType*>(CGType::GetOrCreate(cgMod, rawArrTy))->GetLayoutType();
         auto payloadPtr = CreateBitCast(GetPayloadFromObject(arr), arrLayoutTy->getPointerTo(1U));
-        auto dst = CreateBitCast(CreateStructGEP(arrLayoutTy, payloadPtr, 1, "dstPtr"), getInt8PtrTy(1U));
+        auto dst = CreateBitCast(CreateStructGEP(arrLayoutTy, payloadPtr, 1, "dstPtr"), getPtrTy(1U));
 
         // The bytes are kept in their own private constant rather than read back from the merged blob.
         auto localStrName = LOCAL_CJSTRING_DATA_PREFIX + Utils::HashString64(str);
         auto constVal = llvm::ConstantDataArray::getString(GetLLVMContext(), str, false);
         auto localString = cgMod.GeneratePrivateUnnamedAddrConstant(localStrName, constVal);
-        auto src = CreatePointerBitCastOrAddrSpaceCast(localString, getInt8PtrTy(1U));
+        auto src = CreatePointerBitCastOrAddrSpaceCast(localString, getPtrTy(1U));
 
         // No write barrier: UInt8 elements never contain references, the destination was just
         // allocated with no GC point in between, and the source is a read-only constant.
@@ -1616,7 +1617,7 @@ void InitByteArrayData(
     auto valType = value->getType();
     value = valType->isPointerTy()
         ? irBuilder.CreateLoad(irBuilder.getInt8Ty(),
-              irBuilder.CreateBitCast(value, irBuilder.getInt8PtrTy(valType->getPointerAddressSpace())))
+              irBuilder.CreateBitCast(value, irBuilder.getPtrTy(valType->getPointerAddressSpace())))
         : value;
     // In order to avoid long IR, If array size less than or equal to INT32_MAX, quit early.
     if (auto constVal = llvm::dyn_cast<llvm::ConstantInt>(arrayLen);
@@ -1884,7 +1885,7 @@ llvm::Value* IRBuilder2::GetEnumTag(const CHIR::Field& field)
                 return LLVMIRBuilder2::CreateLoad(getInt1Ty(), CreateStructGEP(enumType, casted, 0U));
             }
             auto casted =
-                CreateBitCast(GetPayloadFromObject(enumVal), llvm::Type::getInt1PtrTy(cgMod.GetLLVMContext(), 1U));
+                CreateBitCast(GetPayloadFromObject(enumVal), llvm::PointerType::get(cgMod.GetLLVMContext(), 1U));
             return LLVMIRBuilder2::CreateLoad(getInt1Ty(), casted);
         }
         case CGEnumType::CGEnumTypeKind::EXHAUSTIVE_ZERO_SIZE: {
@@ -2040,7 +2041,7 @@ llvm::Value* IRBuilder2::GetEnumAssociatedValue(const CHIR::Field& field)
         }
         case CGEnumType::CGEnumTypeKind::EXHAUSTIVE_ASSOCIATED_OPTION_LIKE_T: {
             CJC_ASSERT(index == 1);
-            auto i8PtrTy = getInt8PtrTy(1U);
+            auto i8PtrTy = getPtrTy(1U);
             auto [refBB, nonRefBB, endBB] = Vec2Tuple<3>(CreateAndInsertBasicBlocks({"ref", "nonRef", "end"}));
             auto isRef = CreateTypeInfoIsReferenceCall(*cgEnumType->GetOriginal().GetTypeArgs()[0]);
             CreateCondBr(isRef, refBB, nonRefBB);
@@ -2223,7 +2224,7 @@ llvm::Value* IRBuilder2::GetTypeForTypeParameter(llvm::Value* typeInfo)
     auto typeInfoPtrTy = typeInfoTy->getPointerTo();
     auto ptr = CreateStructGEP(
         typeInfoTy, LLVMIRBuilder2::CreateBitCast(typeInfo, typeInfoPtrTy), static_cast<uint64_t>(TYPEINFO_NAME));
-    auto inst = LLVMIRBuilder2::CreateLoad(llvm::Type::getInt8PtrTy(llvmCtx), ptr, "ti.typeInfoName");
+    auto inst = LLVMIRBuilder2::CreateLoad(llvm::PointerType::getUnqual(llvmCtx), ptr, "ti.typeInfoName");
     inst->setMetadata(llvm::LLVMContext::MD_invariant_load, llvm::MDNode::get(llvmCtx, {}));
     return inst;
 }
@@ -2235,7 +2236,7 @@ llvm::Value* IRBuilder2::GetTypeArgsFromTypeInfo(llvm::Value* typeInfo)
     auto typeInfoPtrTy = typeInfoTy->getPointerTo();
     auto ptr = CreateStructGEP(typeInfoTy, LLVMIRBuilder2::CreateBitCast(typeInfo, typeInfoPtrTy),
         static_cast<uint64_t>(TYPEINFO_TYPE_ARGS), "ti.typeArgs");
-    auto inst = LLVMIRBuilder2::CreateLoad(getInt8PtrTy(), ptr);
+    auto inst = LLVMIRBuilder2::CreateLoad(getPtrTy(), ptr);
     inst->setMetadata(llvm::LLVMContext::MD_invariant_load, llvm::MDNode::get(llvmCtx, {}));
     return LLVMIRBuilder2::CreateBitCast(inst, typeInfoPtrTy->getPointerTo());
 }
@@ -2267,7 +2268,7 @@ llvm::Value* IRBuilder2::GetTypeInfoFromObject(llvm::Value* obj)
 
 llvm::Value* IRBuilder2::GetPayloadFromObject(llvm::Value* obj)
 {
-    auto p0i8 = getInt8PtrTy();
+    auto p0i8 = getPtrTy();
     auto payloadIdx = GetCGContext().GetCompileOptions().target.arch == Triple::ArchType::ARM32 ? 2U : 1U;
     auto payloadPtr =
         CreateConstGEP1_32(p0i8, LLVMIRBuilder2::CreateBitCast(obj, p0i8->getPointerTo(1U)), payloadIdx, "ti.payload");
@@ -2277,7 +2278,7 @@ llvm::Value* IRBuilder2::GetPayloadFromObject(llvm::Value* obj)
 
 llvm::Value* IRBuilder2::CreateTypeInfoIsReferenceCall(llvm::Value* ti)
 {
-    auto func = llvm::Intrinsic::getDeclaration(cgMod.GetLLVMModule(), llvm::Intrinsic::cj_is_reference);
+    auto func = llvm::Intrinsic::getOrInsertDeclaration(cgMod.GetLLVMModule(), llvm::Intrinsic::cj_is_reference);
     return CreateCall(func, LLVMIRBuilder2::CreateBitCast(ti, func->getFunctionType()->getParamType(0)));
 }
 

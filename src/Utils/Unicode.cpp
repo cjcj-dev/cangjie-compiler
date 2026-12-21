@@ -128,7 +128,7 @@ bool ConvertUTF32ToUTF8String(ArrayRef<char> srcBytes, std::string& res)
     if (src[0] == UNI_UTF32_BYTE_ORDER_MARK_SWAPPED) {
         byteSwapped.insert(byteSwapped.end(), src, srcEnd);
         for (auto& i : byteSwapped) {
-            i = llvm::ByteSwap_32(i);
+            i = llvm::byteswap<uint32_t>(i);
         }
         src = &byteSwapped[0];
         srcEnd = &byteSwapped[byteSwapped.size() - 1] + 1;

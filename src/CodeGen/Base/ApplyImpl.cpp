@@ -73,10 +73,11 @@ void AddAttributeForWrapper(const IRBuilder2& builder, const CHIR::FuncType& fun
     AddSubWordIntParamAttrs(cgMod, funcTy, callInst, sret);
     if (sret) {
         callInst.addParamAttr(0, llvm::Attribute::NoAlias);
-        AddSRetAttribute(func->arg_begin());
-        AddSRetAttribute(&callInst);
+        auto sretType = CGType::GetOrCreate(cgMod, funcTy.GetReturnType())->GetLLVMType();
+        AddSRetAttribute(func->arg_begin(), sretType);
+        AddSRetAttribute(&callInst, sretType);
         if (options.target.os == Triple::OSType::WINDOWS) {
-            auto elemType = GetPointerElementType(varFuncTy->getParamType(0));
+            auto elemType = sretType;
             auto align = llvm::Align(GetTypeAlignment(cgMod, *elemType));
             auto alignAttr = llvm::Attribute::getWithAlignment(func->getContext(), align);
             callInst.addParamAttr(0, alignAttr);
@@ -110,12 +111,14 @@ void AddAttributeForWrapper(const IRBuilder2& builder, const CHIR::FuncType& fun
         }
         unsigned idx = i + cumulativeOffset + sretOffset;
         auto paramType = varFuncTy->getParamType(idx);
-        if (!IsLitStructPtrType(paramType) && IsStructPtrType(paramType)) {
+        // With opaque pointers a common struct passed indirectly shows up as a plain `ptr` parameter;
+        // its pointee is the CodeGen type of the CHIR struct.
+        if (paramType->isPointerTy()) {
+            auto byValType = CGType::GetOrCreate(cgMod, chirParamTy)->GetLLVMType();
             // 1 means the actual callee.
             auto argument = func->getArg(idx + 1);
-            AddByValAttribute(argument, GetTypeAlignment(cgMod, *argument->getType()));
-            auto byValAttr =
-                llvm::Attribute::getWithByValType(context.GetLLVMContext(), GetPointerElementType(paramType));
+            AddByValAttribute(argument, byValType, GetTypeAlignment(cgMod, *argument->getType()));
+            auto byValAttr = llvm::Attribute::getWithByValType(context.GetLLVMContext(), byValType);
             callInst.addParamAttr(idx, byValAttr);
         } else if (GetTypeSize(cgMod, *paramType) < GetTypeSize(cgMod, *chirParamTy)) {
             cumulativeOffset++;
@@ -168,14 +171,11 @@ llvm::Function* GetIndirectCFuncCallWrapper(IRBuilder2& builder, const CHIR::Fun
 {
     llvm::FunctionType* funcType = nullptr;
     auto& cgMod = builder.GetCGModule();
-    if (IsLitStructPtrType(funcPtrType)) {
-        // In indirect calling scenario, we can get the actual cfunc type by funcTy.
-        auto cgType = static_cast<CGFunctionType*>(CGType::GetOrCreate(cgMod, &funcTy));
-        CJC_ASSERT(cgType && llvm::isa<llvm::FunctionType>(cgType->GetLLVMFunctionType()));
-        funcType = llvm::cast<llvm::FunctionType>(cgType->GetLLVMFunctionType());
-    } else {
-        funcType = llvm::dyn_cast<llvm::FunctionType>(GetPointerElementType(funcPtrType));
-    }
+    // Opaque pointers carry no pointee: the actual cfunc type always comes from funcTy.
+    (void)funcPtrType;
+    auto cgType = static_cast<CGFunctionType*>(CGType::GetOrCreate(cgMod, &funcTy));
+    CJC_ASSERT(cgType && llvm::isa<llvm::FunctionType>(cgType->GetLLVMFunctionType()));
+    funcType = llvm::cast<llvm::FunctionType>(cgType->GetLLVMFunctionType());
     CJC_NULLPTR_CHECK(funcType);
 
     // First, we generate a wrapper function based on the type of the called function.
@@ -221,8 +221,8 @@ llvm::Function* UpdateCFuncCalleeAndArgs(
         auto cgType = CGType::GetOrCreate(builder.GetCGModule(), &funcTy);
         // A literal struct pointer type means a cfunc pointer here.
         // So we need insert a bitcast instruction for calling it then.
-        if (IsLitStructPtrType(calleeType)) {
-            auto cast = builder.CreateBitCast(callee, cgType->GetLLVMType());
+        if (calleeType != cgType->GetLLVMType()) {
+            auto cast = builder.CreatePointerCast(callee, cgType->GetLLVMType());
             (void)args.insert(args.begin(), cgMod.CreateGhostCFuncArgValue(*cast, *cgType));
         } else {
             (void)args.insert(args.begin(), cgMod.CreateGhostCFuncArgValue(*callee, *cgType));
@@ -275,7 +275,7 @@ void CopyCalleeDeclAttrsToCallSite(const CGModule& cgMod, llvm::Function& callee
     for (auto it = callee.arg_begin(); it != callee.arg_end(); ++it) {
         if (nonAarch64 && it->hasByValAttr()) {
             auto byValAttr =
-                llvm::Attribute::getWithByValType(cgMod.GetLLVMContext(), GetPointerElementType(it->getType()));
+                llvm::Attribute::getWithByValType(cgMod.GetLLVMContext(), it->getParamByValType());
             AddParamAttr(&callRet, it->getArgNo(), byValAttr);
         }
     }
@@ -329,7 +329,7 @@ llvm::Value* CreateCFuncCallOrInvoke(IRBuilder2& irBuilder, llvm::Function& call
     AddSubWordIntParamAttrsForDirectCall(cgMod, callee, *callRet, argsVal, isSRet);
     if (isSRet) {
         AddParamAttr(callRet, 0, llvm::Attribute::NoAlias);
-        AddSRetAttribute(callRet);
+        AddSRetAttribute(callRet, CGType::GetOrCreate(cgMod, &chirRetTy)->GetLLVMType());
     }
     return isSRet ? *llvmArgs.begin() : callRet;
 }

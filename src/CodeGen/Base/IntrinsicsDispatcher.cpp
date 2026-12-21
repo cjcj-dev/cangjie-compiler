@@ -346,16 +346,12 @@ llvm::Value* CallArrayIntrinsicCopy(
     return dst;
 }
 
-inline bool IsVArrayPtrType(llvm::Type* type)
-{
-    return type->isPointerTy() && GetPointerElementType(type)->isArrayTy();
-}
 
 inline void InstrumentPointerOps(
     IRBuilder2& irBuilder, const std::string& instFunc, llvm::Value* ptr, llvm::Value* typeSize)
 {
     auto& llvmCtx = irBuilder.GetLLVMContext();
-    auto castVal = irBuilder.CreateBitCast(ptr, llvm::Type::getInt8PtrTy(llvmCtx));
+    auto castVal = irBuilder.CreateBitCast(ptr, llvm::PointerType::getUnqual(llvmCtx));
     auto& cgMod = irBuilder.GetCGModule();
     irBuilder.CallIntrinsicFunction(llvm::Type::getVoidTy(llvmCtx), instFunc,
         {cgMod.CreateGhostCFuncArgValue(*castVal, *CGType::GetCStringCGType(cgMod)),
@@ -424,24 +420,24 @@ llvm::Value* ConvertCStringToCPointer(const IRBuilder2& irBuilder, const CHIR::I
     return **(irBuilder.GetCGModule() | intrinsic.GetOperand(0));
 }
 
-inline llvm::Value* HandleValuePtr(IRBuilder2& irBuilder, llvm::Value* valPtr)
+inline llvm::Value* HandleValuePtr(IRBuilder2& irBuilder, llvm::Value* valPtr, llvm::Type* elemType)
 {
-    llvm::Type* type = valPtr->getType();
-    CJC_ASSERT(type->isPointerTy());
+    CJC_ASSERT(valPtr->getType()->isPointerTy());
+    CJC_NULLPTR_CHECK(elemType);
 #ifdef CANGJIE_CODEGEN_CJNATIVE_BACKEND
     // For cjnative backend, structTy/varrayTy is passed by reference
-    if (IsStructPtrType(type) || IsVArrayPtrType(type)) {
+    if (elemType->isStructTy() || elemType->isArrayTy()) {
         return valPtr;
     }
 #endif
 
-    return irBuilder.CreateLoad(GetPointerElementType(valPtr->getType()), valPtr);
+    return irBuilder.CreateLoad(elemType, valPtr);
 }
 
 inline llvm::Type* GetPointerToWithSpecificAddrspace(llvm::Type* srcType, unsigned dstAddrspace)
 {
     CJC_ASSERT_WITH_MSG(srcType->isPointerTy(), "a pointer type is expected");
-    return GetPointerElementType(srcType)->getPointerTo(dstAddrspace);
+    return llvm::PointerType::get(srcType->getContext(), dstAddrspace);
 }
 
 llvm::Value* CPointerGetAddress(IRBuilder2& irBuilder, const CHIR::IntrinsicBase& intrinsic)
@@ -481,9 +477,9 @@ llvm::Value* CPointerRead(IRBuilder2& irBuilder, const CHIR::IntrinsicBase& intr
         CJC_NULLPTR_CHECK(cgRetTy);
         llvm::Type* realValType = cgRetTy->GetLLVMType();
         auto realValPtr = irBuilder.CreateBitCast(pointerRefPtr, realValType->getPointerTo());
-        gep = irBuilder.CreateGEP(GetPointerElementType(realValPtr->getType()), realValPtr, pointerIndex);
+        gep = irBuilder.CreateGEP(realValType, realValPtr, pointerIndex);
         InsertAsanInstrument(cgMod, irBuilder, intrinsic, gep, "CJ_MCC_AsanRead");
-        ret = HandleValuePtr(irBuilder, gep);
+        ret = HandleValuePtr(irBuilder, gep, realValType);
     }
 
     return ret;
@@ -511,16 +507,21 @@ llvm::Value* CPointerWrite(IRBuilder2& irBuilder, const CHIR::IntrinsicBase& int
         InsertAsanInstrument(cgMod, irBuilder, intrinsic, gep, "CJ_MCC_AsanWrite");
         irBuilder.CreateMemCpy(gep, llvm::MaybeAlign(), payloadPtr, llvm::MaybeAlign(), valueTySize);
     } else {
-        auto paramType = IsStructPtrType(valueArg->getType())
+        // Structs are passed by reference, so the element type is the CodeGen type of the CHIR value type
+        // rather than the (opaque) pointer type of the argument.
+        auto cgValueTy = CGType::GetOrCreate(cgMod, chirValueTy);
+        bool valueIsStructRef = valueArg->getType()->isPointerTy() && cgValueTy->GetLLVMType()->isStructTy();
+        llvm::Type* elemValType = valueIsStructRef ? cgValueTy->GetLLVMType() : valueArg->getType();
+        auto paramType = valueIsStructRef
             ? GetPointerToWithSpecificAddrspace(valueArg->getType(), pointerRefPtr->getType()->getPointerAddressSpace())
-            : valueArg->getType()->getPointerTo();
+            : llvm::PointerType::get(valueArg->getContext(), 0);
         auto realValPtr = irBuilder.CreateBitCast(pointerRefPtr, paramType);
-        gep = irBuilder.CreateGEP(GetPointerElementType(realValPtr->getType()), realValPtr, indexArg);
+        gep = irBuilder.CreateGEP(elemValType, realValPtr, indexArg);
         InsertAsanInstrument(cgMod, irBuilder, intrinsic, gep, "CJ_MCC_AsanWrite");
 
         if (chirValueTy->IsStruct() || chirValueTy->IsUnit()) {
             auto layOut = cgMod.GetLLVMModule()->getDataLayout().getStructLayout(
-                llvm::cast<llvm::StructType>(GetPointerElementType(valueArg->getType())));
+                llvm::cast<llvm::StructType>(elemValType));
             CJC_NULLPTR_CHECK(layOut);
             auto size = layOut->getSizeInBytes();
             auto align = layOut->getAlignment();
@@ -685,8 +686,8 @@ llvm::Value* GeneratePreInitializeIntrinsics(IRBuilder2& irBuilder, const CHIR::
 {
     auto& cgMod = irBuilder.GetCGModule();
     auto runtimePreInitializePackageFunc =
-        llvm::Intrinsic::getDeclaration(cgMod.GetLLVMModule(), llvm::Intrinsic::cj_pre_initialize_package);
-    auto i8Ptr = llvm::Type::getInt8PtrTy(cgMod.GetLLVMContext());
+        llvm::Intrinsic::getOrInsertDeclaration(cgMod.GetLLVMModule(), llvm::Intrinsic::cj_pre_initialize_package);
+    auto i8Ptr = llvm::PointerType::getUnqual(cgMod.GetLLVMContext());
     return irBuilder.LLVMIRBuilder2::CreateCall(
         runtimePreInitializePackageFunc, {llvm::ConstantPointerNull::get(i8Ptr)});
 }
@@ -737,7 +738,7 @@ llvm::Value* GenerateReflectIntrinsic(IRBuilder2& irBuilder, const CHIR::Intrins
             arg = llvm::cast<llvm::Value>(
                 CGType::GetOrCreate(irBuilder.GetCGModule(), DeRef(*instTypes[0]))->GetOrCreateTypeInfo());
         }
-        return irBuilder.CreateBitCast(arg, llvm::Type::getInt8PtrTy(irBuilder.GetLLVMContext()));
+        return irBuilder.CreateBitCast(arg, llvm::PointerType::getUnqual(irBuilder.GetLLVMContext()));
     } else {
         parameters = HandleSyscallIntrinsicArguments(irBuilder, intrinsic.GetArgs());
     }
@@ -752,8 +753,9 @@ llvm::Value* GenerateCPointerInit(IRBuilder2& irBuilder, const CHIR::IntrinsicBa
     CJC_ASSERT(intrinsic.GetArgs().size() <= 1);
     auto retVal = intrinsic.GetArgs().size() == 0 ? irBuilder.CreateNullValue(*retChirType)
                                                     : **(cgMod | intrinsic.GetOperand(0));
-    if (IsFuncPtrType(retVal->getType())) {
-        retVal = irBuilder.CreatePointerCast(retVal, CGType::GetOrCreate(cgMod, retChirType)->GetLLVMType());
+    if (auto retLLVMType = CGType::GetOrCreate(cgMod, retChirType)->GetLLVMType();
+        retVal->getType()->isPointerTy() && retLLVMType->isPointerTy() && retVal->getType() != retLLVMType) {
+        retVal = irBuilder.CreatePointerCast(retVal, retLLVMType);
     }
     return retVal;
 }
@@ -778,7 +780,7 @@ llvm::Value* GenerateInout(IRBuilder2& irBuilder, const CHIR::IntrinsicBase& int
     CJC_ASSERT(intrinsic.GetArgs().size() == 1);
     auto argVal = **(cgMod | intrinsic.GetOperand(0));
     // All of CPointer<T> will be translated to i8*.
-    auto i8PtrTy = llvm::Type::getInt8PtrTy(cgMod.GetLLVMContext());
+    auto i8PtrTy = llvm::PointerType::getUnqual(cgMod.GetLLVMContext());
     if (auto li = llvm::dyn_cast<llvm::LoadInst>(argVal); li) {
         auto addr = li->getPointerOperand();
         return irBuilder.CreatePointerCast(addr, i8PtrTy);

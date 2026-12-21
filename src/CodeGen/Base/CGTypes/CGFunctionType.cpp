@@ -24,7 +24,7 @@ llvm::StructType* GetOrCreateFuncLayoutType(llvm::LLVMContext& llvmCtx)
     if (auto layoutType = llvm::StructType::getTypeByName(llvmCtx, "Func.Type")) {
         return layoutType;
     }
-    return llvm::StructType::create(llvmCtx, {llvm::Type::getInt8PtrTy(llvmCtx)}, "Func.Type");
+    return llvm::StructType::create(llvmCtx, {llvm::PointerType::getUnqual(llvmCtx)}, "Func.Type");
 }
 
 bool IsRefToStructOrTuple(const CHIR::Type& ty)
@@ -76,7 +76,7 @@ llvm::Type* CGFunctionType::GenLLVMType()
     if (funcTy.IsCFunc()) {
         return GenLLVMTypeForCFunc(funcTy);
     }
-    llvmType = llvm::Type::getInt8PtrTy(llvmCtx);
+    llvmType = llvm::PointerType::getUnqual(llvmCtx);
 
     std::vector<llvm::Type*> paramTypes;
     size_t realArgIdx = 0;
@@ -97,6 +97,9 @@ llvm::Type* CGFunctionType::GenLLVMTypeForCFunc(const CHIR::FuncType& funcTy)
     auto& llvmCtx = cgCtx.GetLLVMContext();
     llvmType = llvm::PointerType::get(llvm::StructType::get(llvmCtx), 0);
     auto llvmFuncTy = cgMod.GetCGCFFI().GetCFuncType(funcTy);
+    // Under opaque pointers `{}*` and a real function pointer are both `ptr`, so record explicitly
+    // that this cfunc type is still incomplete (parameter or return type not yet available).
+    incompleteCFuncPtr = llvmFuncTy == nullptr;
     return llvmFuncTy ? llvmFuncTy->getPointerTo() : llvmType;
 }
 
@@ -138,7 +141,7 @@ void CGFunctionType::AppendParamLLVMType(const CHIR::Type& paramType, size_t con
         auto llvmType = CGType::GetOrCreate(cgMod, DeRef(paramType))->GetLLVMType()->getPointerTo(1U);
         (void)paramTypes.emplace_back(llvmType);
         if (allowBasePtr) {
-            (void)paramTypes.emplace_back(llvm::Type::getInt8PtrTy(cgCtx.GetLLVMContext(), 1));
+            (void)paramTypes.emplace_back(llvm::PointerType::get(cgCtx.GetLLVMContext(), 1));
             structParamNeedsBasePtr[realArgIdx] = containedCGTypeIndex;
             ++realArgIdx;
             hasBasePtr = true;
@@ -284,13 +287,13 @@ llvm::Constant* CGFunctionType::GenTypeArgsOfTypeInfo()
     typeInfoOfGenericArgs->addAttribute(CJTI_TYPE_ARGS_ATTR);
     typeInfoOfGenericArgs->setConstant(true);
     typeInfoOfGenericArgs->setUnnamedAddr(llvm::GlobalValue::UnnamedAddr::Global);
-    return llvm::ConstantExpr::getBitCast(typeInfoOfGenericArgs, llvm::Type::getInt8PtrTy(cgMod.GetLLVMContext()));
+    return llvm::ConstantExpr::getBitCast(typeInfoOfGenericArgs, llvm::PointerType::getUnqual(cgMod.GetLLVMContext()));
 }
 
 void CGFunctionType::CalculateSizeAndAlign()
 {
     llvm::DataLayout layOut = cgMod.GetLLVMModule()->getDataLayout();
     size = layOut.getTypeAllocSize(llvmType);
-    align = layOut.getABITypeAlignment(llvmType);
+    align = layOut.getABITypeAlign(llvmType).value();
 }
 } // namespace Cangjie::CodeGen

@@ -124,18 +124,7 @@ inline llvm::Type* GetPointerToWithSpecificAddrSpace(const CGType* srcType, unsi
     return srcType->GetPointerElementType()->GetLLVMType()->getPointerTo(dstAddrSpace);
 }
 
-inline llvm::Type* GetPointerElementType(const llvm::Type* type)
-{
-    return type->getNonOpaquePointerElementType();
-}
 
-/**
- * Check if @p type is a pointer type which points to a struct.
- */
-inline bool IsStructPtrType(llvm::Type* type)
-{
-    return type->isPointerTy() && GetPointerElementType(type)->isStructTy();
-}
 
 inline bool HasNoUse(const llvm::Value& value)
 {
@@ -245,26 +234,6 @@ inline void NameFunctionParam(llvm::Function* function, std::vector<std::string>
     }
 }
 
-/**
- * Check if @p type is a pointer type which points to a Function.
- */
-inline bool IsFuncPtrType(llvm::Type* type)
-{
-    return type->isPointerTy() && GetPointerElementType(type)->isFunctionTy();
-}
-
-/**
- * A literal struct pointer type looks like: {}*.
- * For now, this type means a cFunc pointer type with a incomplete parameter or return type.
- */
-inline bool IsLitStructPtrType(llvm::Type* type)
-{
-    if (!type || !type->isPointerTy()) {
-        return false;
-    }
-    auto structType = llvm::dyn_cast<llvm::StructType>(GetPointerElementType(type));
-    return structType && structType->isLiteral();
-}
 
 class ArrayCopyToInfo {
 public:

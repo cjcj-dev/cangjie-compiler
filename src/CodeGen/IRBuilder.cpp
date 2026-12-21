@@ -132,7 +132,7 @@ llvm::Instruction* IRBuilder2::CreateEntryAlloca(const CGType& cgType, const llv
     }
 
     if (cgType.GetOriginal().IsGeneric()) {
-        return CreateEntryAlloca(getInt8PtrTy(1), nullptr, name);
+        return CreateEntryAlloca(getPtrTy(1), nullptr, name);
     }
 
     llvm::Value* size = GetLayoutSize_32(cgType.GetOriginal());
@@ -189,7 +189,7 @@ llvm::Value* IRBuilder2::CreateVArrayGEP(
 
 llvm::BasicBlock* IRBuilder2::CreateEntryBasicBlock(llvm::Function* parent, const std::string& name) const
 {
-    auto& functionBBs = parent->getBasicBlockList();
+    auto& functionBBs = *parent;
     llvm::BasicBlock* oldEntryBB = nullptr;
     if (!functionBBs.empty()) {
         oldEntryBB = &functionBBs.front();
@@ -225,14 +225,14 @@ void IRBuilder2::CreateLocalVarPointer(const CHIR::Debug& debugNode, const CGVal
     auto cgType = cgValue.GetCGType();
     auto arg = cgValue.GetRawValue();
     auto tmpArg = CreateEntryAlloca(
-        llvm::Type::getInt8PtrTy(cgMod.GetLLVMContext(), 1), nullptr, debugNode.GetSrcCodeIdentifier() + ".debug");
+        llvm::PointerType::get(cgMod.GetLLVMContext(), 1), nullptr, debugNode.GetSrcCodeIdentifier() + ".debug");
     auto inst = CreateStore(arg, tmpArg);
     llvm::cast<llvm::Instruction>(tmpArg)->setDebugLoc(llvm::DebugLoc());
     CJC_NULLPTR_CHECK(inst);
     inst->setDebugLoc(llvm::DebugLoc());
     cgMod.SetOrUpdateMappedCGValue(debugNode.GetValue(), std::make_unique<CGValue>(tmpArg, cgType));
     EmitDeclare(debugNode);
-    cgMod.SetValuesToLoad(debugNode.GetValue(), llvm::Type::getInt8PtrTy(cgMod.GetLLVMContext(), 1), tmpArg);
+    cgMod.SetValuesToLoad(debugNode.GetValue(), llvm::PointerType::get(cgMod.GetLLVMContext(), 1), tmpArg);
     cgMod.SetOrUpdateMappedCGValue(debugNode.GetValue(), std::make_unique<CGValue>(arg, cgType));
 }
 
@@ -254,8 +254,8 @@ void IRBuilder2::CreateUnBoxDeclare(const CHIR::Debug& debugNode, const CGValue&
     CJC_ASSERT(ret->getType()->isPointerTy());
     llvm::Value* alloca;
     if (capturedCGType->IsRefType() || capturedCGType->IsStructType()) {
-        alloca = CreateEntryAlloca(getInt8PtrTy(1), nullptr, debugNode.GetSrcCodeIdentifier() + ".debug");
-        auto bitCast = CreateBitCast(ret, getInt8PtrTy(1));
+        alloca = CreateEntryAlloca(getPtrTy(1), nullptr, debugNode.GetSrcCodeIdentifier() + ".debug");
+        auto bitCast = CreateBitCast(ret, getPtrTy(1));
         CreateStore(bitCast, alloca);
     } else {
         alloca = CreateEntryAlloca(ret->getType(), nullptr, debugNode.GetSrcCodeIdentifier() + ".debug");
@@ -298,10 +298,10 @@ void IRBuilder2::CreateEnvDeclare(const CHIR::GetElementRef& getEleRef, llvm::Va
             StaticCast<CHIR::ClassType*>(DeRef(*capturedClass))->GetClassDef()->GetDirectInstanceVar(0).type;
         auto capturedCGType = CGType::GetOrCreate(cgMod, capturedTy);
         auto pointer = capturedCGType->IsRefType() || capturedCGType->IsStructType()
-            ? getInt8PtrTy(1)
+            ? getPtrTy(1)
             : capturedVarPointer.GetRawValue()->getType();
         auto ret = capturedCGType->IsRefType() || capturedCGType->IsStructType()
-            ? CreateBitCast(capturedVarPointer.GetRawValue(), getInt8PtrTy(1))
+            ? CreateBitCast(capturedVarPointer.GetRawValue(), getPtrTy(1))
             : capturedVarPointer.GetRawValue();
         auto alloca = CreateEntryAlloca(pointer, nullptr, name + ".debug");
         CreateStore(ret, alloca);
@@ -312,9 +312,9 @@ void IRBuilder2::CreateEnvDeclare(const CHIR::GetElementRef& getEleRef, llvm::Va
         CJC_ASSERT(getEleRef.GetResultType()->IsRef());
         auto capturedCGType =
             CGType::GetOrCreate(cgMod, StaticCast<CHIR::RefType*>(getEleRef.GetResultType())->GetBaseType());
-        auto pointer = capturedCGType->IsRefType() || capturedCGType->IsStructType() ? getInt8PtrTy(1) : gep->getType();
+        auto pointer = capturedCGType->IsRefType() || capturedCGType->IsStructType() ? getPtrTy(1) : gep->getType();
         auto ret =
-            capturedCGType->IsRefType() || capturedCGType->IsStructType() ? CreateBitCast(gep, getInt8PtrTy(1)) : gep;
+            capturedCGType->IsRefType() || capturedCGType->IsStructType() ? CreateBitCast(gep, getPtrTy(1)) : gep;
         auto alloca = CreateEntryAlloca(pointer, nullptr, name + ".debug");
         CreateStore(ret, alloca);
         cgMod.diBuilder->EmitUnBoxDeclare(getEleRef, *retTy, name, alloca, *GetInsertBlock());
@@ -400,7 +400,7 @@ void IRBuilder2::CreateBoxedValueForValueType(const CHIR::Debug& debugNode, cons
     bool pointerWrapper = false;
     bool isZeroSize = CGType::GetOrCreate(cgMod, ty)->GetSize() == 0;
     if (arg->getName() != "this" || !argType->isPointerTy() || isZeroSize) {
-        tempAlloca = CreateEntryAlloca(getInt8PtrTy(1), nullptr, arg->getName() + ".debug");
+        tempAlloca = CreateEntryAlloca(getPtrTy(1), nullptr, arg->getName() + ".debug");
         CreateStore(thisDebug, tempAlloca);
         pointerWrapper = true;
     } else {
@@ -410,7 +410,9 @@ void IRBuilder2::CreateBoxedValueForValueType(const CHIR::Debug& debugNode, cons
     EmitDeclare(debugNode, pointerWrapper);
     bool isStructThis = ty->IsStruct() && debugNode.GetSrcCodeIdentifier() == "this";
     if (!debugNode.GetValue()->IsParameter() || isStructThis) {
-        cgMod.SetBoxedValuesToLoad(debugNode.GetValue(), argType, thisDebug);
+        CJC_ASSERT(cgType->IsPointerType());
+        cgMod.SetBoxedValuesToLoad(
+            debugNode.GetValue(), argType, thisDebug, cgType->GetPointerElementType()->GetLLVMType());
     }
     cgMod.SetOrUpdateMappedCGValue(debugNode.GetValue(), std::make_unique<CGValue>(arg, cgType));
     SetCurrentDebugLocation(curLoc);
@@ -435,18 +437,19 @@ void IRBuilder2::CreateLoadInstForParameter(const CHIR::Expression& chirExpressi
                 continue;
             }
             auto payload = GetPayloadFromObject(it->second);
-            auto castedPtr =
-                CreateBitCast(payload, llvm::cast<llvm::PointerType>(it->first)->getElementType()->getPointerTo(1));
+            auto boxedElemType = cgMod.GetBoxedValueElemType(operand);
+            CJC_NULLPTR_CHECK(boxedElemType);
+            auto castedPtr = CreateBitCast(payload, getPtrTy(1));
             if (chirExpression.GetExprKind() == CHIR::ExprKind::STORE && chirExpression.GetOperand(1) == operand) {
                 FixedCGTypeOfFuncArg(cgMod, *operand, *castedPtr);
                 continue;
             }
             CJC_ASSERT(castedPtr->getType()->isPointerTy() && it->first->isPointerTy());
             llvm::Value* temp = castedPtr;
-            if (llvm::cast<llvm::PointerType>(it->first)->getElementType()->isStructTy() &&
+            if (boxedElemType->isStructTy() &&
                 llvm::cast<llvm::PointerType>(it->first)->getAddressSpace() == 0) {
-                auto elemType = llvm::cast<llvm::PointerType>(it->first)->getElementType();
-                temp = CreateEntryAlloca(llvm::cast<llvm::PointerType>(it->first)->getElementType(), nullptr,
+                auto elemType = boxedElemType;
+                temp = CreateEntryAlloca(boxedElemType, nullptr,
                     it->second->getName() + ".copied");
                 if (IsTypeContainsRef(elemType)) {
                     auto structType = llvm::cast<llvm::StructType>(elemType);
@@ -477,7 +480,7 @@ void IRBuilder2::CreateGenericParaDeclare(const CGFunction& cgFunc)
     }
     auto chirFunc = dynamic_cast<const CHIR::Function*>(&cgFunc.GetOriginal());
     size_t genericIndex = 0;
-    auto null = llvm::ConstantPointerNull::get(llvm::Type::getInt8PtrTy(cgMod.GetLLVMContext()));
+    auto null = llvm::ConstantPointerNull::get(llvm::PointerType::getUnqual(cgMod.GetLLVMContext()));
     // For member function only.
     if (cgFunc.GetCGFunctionType()->GetOuterTypeInfoIndex().has_value()) {
         auto outerDef = chirFunc->GetParentCustomTypeDef();
@@ -535,10 +538,10 @@ llvm::Value* IRBuilder2::CallClassIntrinsicInstanceOf(
     llvm::Value* instance, [[maybe_unused]] const CHIR::Type* targetTy)
 {
 #ifdef CANGJIE_CODEGEN_CJNATIVE_BACKEND
-    auto instanceInt8Ptr = CreateBitCast(instance, getInt8PtrTy()->getPointerTo(1));
-    auto instanceTi = CreateLoad(getInt8PtrTy(), instanceInt8Ptr);
+    auto instanceInt8Ptr = CreateBitCast(instance, getPtrTy()->getPointerTo(1));
+    auto instanceTi = CreateLoad(getPtrTy(), instanceInt8Ptr);
     auto targetTiPtr = CreateTypeInfo(*targetTy);
-    auto targetTi = CreateBitCast(targetTiPtr, llvm::Type::getInt8PtrTy(cgMod.GetLLVMContext()));
+    auto targetTi = CreateBitCast(targetTiPtr, llvm::PointerType::getUnqual(cgMod.GetLLVMContext()));
     return CallIntrinsicIsSubtype({instanceTi, targetTi});
 #endif
 }

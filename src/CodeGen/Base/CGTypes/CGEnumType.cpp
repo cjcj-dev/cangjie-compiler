@@ -112,7 +112,7 @@ CGEnumType::AssociatedNonRefLayout ComputeAndroidArm32StructAssociatedNonRefLayo
     auto& dataLayout = cgMod.GetLLVMModule()->getDataLayout();
     auto structLayout = dataLayout.getStructLayout(layoutType);
     layout.size = static_cast<uint32_t>(structLayout->getSizeInBytes());
-    layout.align = static_cast<uint32_t>(dataLayout.getABITypeAlignment(layoutType));
+    layout.align = static_cast<uint32_t>(dataLayout.getABITypeAlign(layoutType).value());
     for (size_t idx = 0; idx < fieldTypes.size(); ++idx) {
         layout.offsets.emplace_back(static_cast<uint32_t>(structLayout->getElementOffset(idx)));
     }
@@ -314,7 +314,7 @@ llvm::Type* CGEnumType::GenCommonEnumLLVMType()
     layoutType = llvm::StructType::getTypeByName(llvmCtx, typeName);
     if (!layoutType) {
         layoutType = llvm::StructType::create(llvmCtx, typeName);
-        SetStructTypeBody(layoutType, {llvm::Type::getInt8PtrTy(llvmCtx, 1U)});
+        SetStructTypeBody(layoutType, {llvm::PointerType::get(llvmCtx, 1U)});
     }
     return GetRefType(llvmCtx);
 }
@@ -338,7 +338,7 @@ llvm::Type* CGEnumType::GenOptionLikeRefLLVMType()
     if (!layoutType) {
         layoutType = llvm::StructType::create(llvmCtx, typeName);
         auto i8Ty = llvm::Type::getInt8Ty(llvmCtx);
-        SetStructTypeBody(layoutType, {llvm::Type::getInt8PtrTy(llvmCtx, 1U), llvm::ArrayType::get(i8Ty, 0U)});
+        SetStructTypeBody(layoutType, {llvm::PointerType::get(llvmCtx, 1U), llvm::ArrayType::get(i8Ty, 0U)});
     }
     cgCtx.AddGeneratedStructType(layoutType->getName().str());
     return GetRefType(llvmCtx);
@@ -437,7 +437,7 @@ void CGEnumType::CalculateSizeAndAlign()
         case CGEnumTypeKind::EXHAUSTIVE_OTHER:
         case CGEnumTypeKind::EXHAUSTIVE_ASSOCIATED_OPTION_LIKE_REF: {
             size = layOut.getTypeAllocSize(llvmType);
-            align = layOut.getABITypeAlignment(llvmType);
+            align = layOut.getABITypeAlign(llvmType).value();
             return;
         }
         case CGEnumTypeKind::EXHAUSTIVE_ASSOCIATED_NONREF: {
@@ -450,7 +450,7 @@ void CGEnumType::CalculateSizeAndAlign()
             if (layoutType) {
                 auto layOut = cgMod.GetLLVMModule()->getDataLayout();
                 size = layOut.getTypeAllocSize(layoutType);
-                align = layOut.getABITypeAlignment(layoutType);
+                align = layOut.getABITypeAlign(layoutType).value();
             } else {
                 size = std::nullopt;
                 align = std::nullopt;
@@ -537,7 +537,7 @@ llvm::Constant* CGEnumType::GenFieldsOfTypeInfo()
 llvm::Constant* CGEnumType::GenOffsetsOfTypeInfo()
 {
     if (cgEnumTypeKind == CGEnumTypeKind::EXHAUSTIVE_ASSOCIATED_NONREF) {
-        return llvm::ConstantPointerNull::get(llvm::Type::getInt32PtrTy(cgMod.GetLLVMContext()));
+        return llvm::ConstantPointerNull::get(llvm::PointerType::getUnqual(cgMod.GetLLVMContext()));
     } else {
         return CGCustomType::GenOffsetsOfTypeInfo();
     }
@@ -570,7 +570,7 @@ llvm::Constant* CGEnumType::GenFieldsNumOfTypeTemplate()
 llvm::Constant* CGEnumType::GenFieldsFnsOfTypeTemplateForOptionLikeT(CGModule& cgMod, const std::string& funcPrefixName)
 {
     auto& llvmCtx = cgMod.GetLLVMContext();
-    auto p0i8 = llvm::Type::getInt8PtrTy(llvmCtx);
+    auto p0i8 = llvm::PointerType::getUnqual(llvmCtx);
     if (auto gv = cgMod.GetLLVMModule()->getNamedGlobal(funcPrefixName + ".fieldTiFns");
         gv && gv->hasInitializer()) {
         return llvm::ConstantExpr::getBitCast(gv, p0i8);

@@ -10,7 +10,7 @@
 #include "llvm/IR/Dominators.h"
 #include "llvm/IR/Function.h"
 #include "llvm/IR/Verifier.h"
-#include "llvm/Support/Host.h"
+#include "llvm/TargetParser/Host.h"
 
 #include "Base/CGTypes/CGFunctionType.h"
 #include "Base/CGTypes/CGType.h"
@@ -84,7 +84,7 @@ CGModule::CGModule(SubCHIRPackage& subCHIRPackage, CGPkgContext& cgPkgCtx)
 
     const auto& options = cgCtx->GetCompileOptions();
     module->setDataLayout(CGModule::GetDataLayoutString(options));
-    module->setTargetTriple(CGModule::GetTargetTripleString(options.target));
+    module->setTargetTriple(llvm::Triple(CGModule::GetTargetTripleString(options.target)));
     InitDebugInfo();
 #ifdef CANGJIE_CODEGEN_CJNATIVE_BACKEND
     if (options.target.os == Triple::OSType::WINDOWS && options.target.arch == Triple::ArchType::X86_64) {
@@ -371,7 +371,8 @@ void CGModule::SetCJNativeFunctionAttrs(const CHIR::Value& func, llvm::Function&
         for (size_t idx = 0; idx < chirParamTypes.size(); ++idx) {
             if (chirParamTypes[idx]->IsStruct()) {
                 cgFunc.GetArgByIndexFromCHIR(idx)->addAttr(llvm::Attribute::ReadOnly);
-                cgFunc.GetArgByIndexFromCHIR(idx)->addAttr(llvm::Attribute::NoCapture);
+                cgFunc.GetArgByIndexFromCHIR(idx)->addAttr(llvm::Attribute::getWithCaptureInfo(
+                    cgFunc.GetArgByIndexFromCHIR(idx)->getContext(), llvm::CaptureInfo::none()));
             }
         }
     }
@@ -522,7 +523,7 @@ llvm::Constant* CGModule::GenerateTypeNameConstantString(const std::string& type
     klassName->setConstant(true);
     klassName->setUnnamedAddr(llvm::GlobalValue::UnnamedAddr::Global);
     AddLinkageTypeMetadata(*klassName, linkageType, false);
-    return llvm::ConstantExpr::getBitCast(klassName, llvm::Type::getInt8PtrTy(module->getContext()));
+    return llvm::ConstantExpr::getBitCast(klassName, llvm::PointerType::getUnqual(module->getContext()));
 }
 
 llvm::GlobalVariable* CGModule::GeneratePrivateUnnamedAddrConstant(
@@ -538,7 +539,7 @@ llvm::GlobalVariable* CGModule::GeneratePrivateUnnamedAddrConstant(
     res->setUnnamedAddr(llvm::GlobalValue::UnnamedAddr::Global);
     AddLinkageTypeMetadata(*res, llvm::GlobalValue::PrivateLinkage, false);
     auto& layOut = module->getDataLayout();
-    auto align = llvm::MaybeAlign(layOut.getPrefTypeAlignment(type));
+    auto align = llvm::MaybeAlign(layOut.getPrefTypeAlign(type).value());
     res->setAlignment(align);
     res->setInitializer(constVal);
     return res;
@@ -602,9 +603,9 @@ std::vector<llvm::Constant*> CGModule::InitRawArrayUInt8Constants() const
 {
     auto& ctx = GetLLVMContext();
     auto int32Ty = llvm::Type::getInt32Ty(ctx);
-    auto int32PtrTy = llvm::Type::getInt32PtrTy(ctx);
+    auto int32PtrTy = llvm::PointerType::getUnqual(ctx);
     auto int8Ty = llvm::Type::getInt8Ty(ctx);
-    auto int8PtrTy = llvm::Type::getInt8PtrTy(ctx);
+    auto int8PtrTy = llvm::PointerType::getUnqual(ctx);
     auto int16Ty = llvm::Type::getInt16Ty(ctx);
 
     auto typeTemplateType = CGType::GetOrCreateTypeTemplateType(ctx);

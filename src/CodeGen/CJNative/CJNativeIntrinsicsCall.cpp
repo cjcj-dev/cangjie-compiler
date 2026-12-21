@@ -47,7 +47,7 @@ llvm::Value* IRBuilder2::CallIntrinsic(
     if (auto iter = INTRINSIC_KIND_TO_ID_MAP.find(intrinsic.GetIntrinsicKind());
         iter != INTRINSIC_KIND_TO_ID_MAP.end()) {
         std::vector<llvm::Type*> newTys = {GetSizetLLVMType()};
-        auto func = llvm::Intrinsic::getDeclaration(cgMod.GetLLVMModule(), iter->second, IsPlatformDependent(intrinsic.GetIntrinsicKind()) ? newTys : tys);
+        auto func = llvm::Intrinsic::getOrInsertDeclaration(cgMod.GetLLVMModule(), iter->second, IsPlatformDependent(intrinsic.GetIntrinsicKind()) ? newTys : tys);
         if (intrinsic.GetIntrinsicKind() == CHIR::IntrinsicKind::BLACK_BOX) {
             CJC_ASSERT(args.size() == 1U);
             if (!args[0]->getType()->isPointerTy()) {
@@ -71,7 +71,7 @@ llvm::Value* IRBuilder2::CallIntrinsic(
 llvm::Function* IRBuilder2::GetExceptionIntrinsicThrow() const
 {
     // declare void @cj_throw_exception(i8 addrspace(1)* param)
-    return llvm::Intrinsic::getDeclaration(GetLLVMModule(), llvm::Intrinsic::cj_throw_exception);
+    return llvm::Intrinsic::getOrInsertDeclaration(GetLLVMModule(), llvm::Intrinsic::cj_throw_exception);
 }
 
 llvm::Value* IRBuilder2::CallSetLocation()
@@ -80,7 +80,7 @@ llvm::Value* IRBuilder2::CallSetLocation()
         return nullptr;
     }
     // Func: anyregcc void @llvm.cj.set.location()
-    auto setLocation = llvm::Intrinsic::getDeclaration(GetLLVMModule(), llvm::Intrinsic::cj_set_location);
+    auto setLocation = llvm::Intrinsic::getOrInsertDeclaration(GetLLVMModule(), llvm::Intrinsic::cj_set_location);
     auto callInst = CreateCall(setLocation);
     if (GetCGContext().GetCompileOptions().target.arch != Triple::ArchType::ARM32) {
         callInst->setCallingConv(llvm::CallingConv::AnyReg);
@@ -92,14 +92,14 @@ llvm::Value* IRBuilder2::CallExceptionIntrinsicGetExceptionValue()
 {
     // declare i8* cj_get_exception_wrapper()
     auto getExceptionValue =
-        llvm::Intrinsic::getDeclaration(GetLLVMModule(), llvm::Intrinsic::cj_get_exception_wrapper);
+        llvm::Intrinsic::getOrInsertDeclaration(GetLLVMModule(), llvm::Intrinsic::cj_get_exception_wrapper);
     return CreateCall(getExceptionValue);
 }
 
 llvm::Value* IRBuilder2::CallPostThrowExceptionIntrinsic(llvm::Value* exceptionValue)
 {
     // declare i8 addrspace(1)* @llvm.cj.post.throw.exception(i8* param)
-    auto beginCatch = llvm::Intrinsic::getDeclaration(GetLLVMModule(), llvm::Intrinsic::cj_post_throw_exception);
+    auto beginCatch = llvm::Intrinsic::getOrInsertDeclaration(GetLLVMModule(), llvm::Intrinsic::cj_post_throw_exception);
     return CreateCall(beginCatch, {exceptionValue});
 }
 
@@ -115,9 +115,9 @@ llvm::Value* IRBuilder2::CallStackTraceIntrinsic(const CHIR::IntrinsicBase& sysc
         std::vector<llvm::Value*> funcArgs;
         transform(parameters.begin(), parameters.end(), back_inserter(funcArgs),
             [](const CGValue* cgValue) { return cgValue->GetRawValue(); });
-        funcArgs[0] = CreateBitCast(CreateTypeInfo(uint64ArrayCHIRType), getInt8PtrTy());
+        funcArgs[0] = CreateBitCast(CreateTypeInfo(uint64ArrayCHIRType), getPtrTy());
         // declare i8 addrspace(1)* @cj_get_exception_wrapper(i8* rawArray, i8 addrspace(1)* rawArray)
-        auto fillStackTrace = llvm::Intrinsic::getDeclaration(GetLLVMModule(), llvm::Intrinsic::cj_fill_in_stack_trace);
+        auto fillStackTrace = llvm::Intrinsic::getOrInsertDeclaration(GetLLVMModule(), llvm::Intrinsic::cj_fill_in_stack_trace);
         return llvm::cast<llvm::Value>(CreateCall(fillStackTrace, funcArgs));
     } else if (intrinsicKind == CHIR::IntrinsicKind::DECODE_STACK_TRACE) {
         auto& cgCtx = GetCGContext();
@@ -132,7 +132,7 @@ llvm::Value* IRBuilder2::CallStackTraceIntrinsic(const CHIR::IntrinsicBase& sysc
 
         // The last parameter, uint8ArrayClassInfo, is used to construct CJ Ojbect(RawArray) at runtime.
         // Since runtime know nothing about CJ Object, CodeGen need to pass the ClassInfo to runtime.
-        auto tempVal = CGValue(CreateBitCast(CreateTypeInfo(uint8ArrayCHIRType), getInt8PtrTy()),
+        auto tempVal = CGValue(CreateBitCast(CreateTypeInfo(uint8ArrayCHIRType), getPtrTy()),
             CGType::GetOrCreate(cgMod, CGType::GetRefTypeOfCHIRInt8(cgCtx.GetCHIRBuilder())));
         parameters.emplace_back(&tempVal);
         return CallIntrinsicFunction(retCGType->GetLLVMType(), "CJ_MCC_DecodeStackTrace", parameters, {});
@@ -159,12 +159,12 @@ llvm::Value* IRBuilder2::CallThreadInfoIntrinsic(const CHIR::IntrinsicBase& sysc
         auto snapShotInfoDef = StaticCast<CHIR::StructType*>(retCHIRType)->GetStructDef();
         // Get the CHIRType of RawArray<StackTraceData>
         auto arrayStackTraceType = StaticCast<CHIR::RawArrayType*>(DeRef(*snapShotInfoDef->GetInstanceVar(2).type));
-        auto arrayStackTraceVal = CGValue(CreateBitCast(CreateTypeInfo(*arrayStackTraceType), getInt8PtrTy()),
+        auto arrayStackTraceVal = CGValue(CreateBitCast(CreateTypeInfo(*arrayStackTraceType), getPtrTy()),
             CGType::GetOrCreate(cgMod, CGType::GetRefTypeOfCHIRInt8(cgCtx.GetCHIRBuilder())));
         parameters.emplace_back(&arrayStackTraceVal);
         // Get the CHIRType of RawArray<UInt8>
         auto charArrayType = StaticCast<CHIR::RawArrayType*>(DeRef(*snapShotInfoDef->GetInstanceVar(0).type));
-        auto charArrayVal = CGValue(CreateBitCast(CreateTypeInfo(*charArrayType), getInt8PtrTy()),
+        auto charArrayVal = CGValue(CreateBitCast(CreateTypeInfo(*charArrayType), getPtrTy()),
             CGType::GetOrCreate(cgMod, CGType::GetRefTypeOfCHIRInt8(cgCtx.GetCHIRBuilder())));
         parameters.emplace_back(&charArrayVal);
         return CallIntrinsicFunction(retCGType->GetLLVMType(), "CJ_MCC_GetCurrentThreadSnapshot", parameters, {});
@@ -176,17 +176,17 @@ llvm::Value* IRBuilder2::CallThreadInfoIntrinsic(const CHIR::IntrinsicBase& sysc
         auto arraySnapshotType = StaticCast<CHIR::RawArrayType*>(DeRef(*retCHIRType));
         // Get the structDef of ThreadShapshotInfo
         auto snapShotInfoDef = StaticCast<CHIR::StructType*>(arraySnapshotType->GetTypeArgs()[0])->GetStructDef();
-        auto arraySnapshotVal = CGValue(CreateBitCast(CreateTypeInfo(*arraySnapshotType), getInt8PtrTy()),
+        auto arraySnapshotVal = CGValue(CreateBitCast(CreateTypeInfo(*arraySnapshotType), getPtrTy()),
             CGType::GetOrCreate(cgMod, CGType::GetRefTypeOfCHIRInt8(cgCtx.GetCHIRBuilder())));
         parameters.emplace_back(&arraySnapshotVal);
         // Get the CHIRType of RawArray<StackTraceData>
         auto arrayStackTraceType = StaticCast<CHIR::RawArrayType*>(DeRef(*snapShotInfoDef->GetInstanceVar(2).type));
-        auto arrayStackTraceVal = CGValue(CreateBitCast(CreateTypeInfo(*arrayStackTraceType), getInt8PtrTy()),
+        auto arrayStackTraceVal = CGValue(CreateBitCast(CreateTypeInfo(*arrayStackTraceType), getPtrTy()),
             CGType::GetOrCreate(cgMod, CGType::GetRefTypeOfCHIRInt8(cgCtx.GetCHIRBuilder())));
         parameters.emplace_back(&arrayStackTraceVal);
         // Get the CHIRType of RawArray<UInt8>
         auto charArrayType = StaticCast<CHIR::RawArrayType*>(DeRef(*snapShotInfoDef->GetInstanceVar(0).type));
-        auto charArrayVal = CGValue(CreateBitCast(CreateTypeInfo(*charArrayType), getInt8PtrTy()),
+        auto charArrayVal = CGValue(CreateBitCast(CreateTypeInfo(*charArrayType), getPtrTy()),
             CGType::GetOrCreate(cgMod, CGType::GetRefTypeOfCHIRInt8(cgCtx.GetCHIRBuilder())));
         parameters.emplace_back(&charArrayVal);
         return CallIntrinsicFunction(retCGType->GetLLVMType(), "CJ_MCC_GetAllThreadSnapshot", parameters, {});
@@ -327,9 +327,9 @@ llvm::Value* IRBuilder2::AcquireRawData(const CHIR::IntrinsicBase& intrinsic)
     CJC_NULLPTR_CHECK(int1ty);
     auto tmp = CreateEntryAlloca(int1ty);
     (void)CreateStore(getFalse(), tmp);
-    auto isCopyPtr = CreateBitCast(tmp, llvm::Type::getInt8PtrTy(llvmCtx));
+    auto isCopyPtr = CreateBitCast(tmp, llvm::PointerType::getUnqual(llvmCtx));
     // i8* @cj_acquire_rawdata(i8 addrspace(1)*, i8*)
-    auto func = llvm::Intrinsic::getDeclaration(
+    auto func = llvm::Intrinsic::getOrInsertDeclaration(
         cgMod.GetLLVMModule(), static_cast<llvm::Intrinsic::ID>(llvm::Intrinsic::cj_acquire_rawdata));
     return CreateCallOrInvoke(func, {args[0], isCopyPtr});
 }
@@ -347,7 +347,7 @@ llvm::Value* IRBuilder2::ReleaseRawData(const CHIR::IntrinsicBase& intrinsic)
     auto mode = llvm::cast<llvm::Value>(
         llvm::ConstantInt::getSigned(llvm::Type::getInt32Ty(GetLLVMContext()), static_cast<int64_t>(0)));
     // void @cj_release_rawdata(i8 addrspace(1)*, i8*, i32)
-    auto func = llvm::Intrinsic::getDeclaration(
+    auto func = llvm::Intrinsic::getOrInsertDeclaration(
         GetLLVMModule(), static_cast<llvm::Intrinsic::ID>(llvm::Intrinsic::cj_release_rawdata));
     return CreateCallOrInvoke(func, {args[0], recordVal, mode});
 }
@@ -443,7 +443,7 @@ llvm::Value* IRBuilder2::EmitVectorCompare32(
 
     // call i32 @llvm.cttz.i32(i32 bitcast (<32 x i1> to i32)) to get the index of first not equal byte
     llvm::Value* res = CreateCall(
-        llvm::Intrinsic::getDeclaration(cgMod.GetLLVMModule(), llvm::Intrinsic::cttz, {llvm::Type::getInt32Ty(ctx)}),
+        llvm::Intrinsic::getOrInsertDeclaration(cgMod.GetLLVMModule(), llvm::Intrinsic::cttz, {llvm::Type::getInt32Ty(ctx)}),
         {CreateBitCast(bitVec, llvm::Type::getInt32Ty(ctx)), llvm::ConstantInt::getFalse(ctx)});
     return CreateZExt(res, llvm::Type::getInt64Ty(ctx));
 }
@@ -482,7 +482,7 @@ llvm::Value* IRBuilder2::EmitVectorIndexByte32(llvm::Value* arr, llvm::Value* of
     llvm::Value* bitVec = CreateTrunc(vec3, llvm::VectorType::get(llvm::Type::getInt1Ty(ctx), 32, false));
     // call i32 @llvm.cttz.i32(i32 bitcast (<32 x i1> to i32)) to get the index of first not equal byte
     llvm::Value* res = CreateCall(
-        llvm::Intrinsic::getDeclaration(cgMod.GetLLVMModule(), llvm::Intrinsic::cttz, {llvm::Type::getInt32Ty(ctx)}),
+        llvm::Intrinsic::getOrInsertDeclaration(cgMod.GetLLVMModule(), llvm::Intrinsic::cttz, {llvm::Type::getInt32Ty(ctx)}),
         {CreateBitCast(bitVec, llvm::Type::getInt32Ty(ctx)), llvm::ConstantInt::getFalse(ctx)});
     return CreateZExt(res, llvm::Type::getInt64Ty(ctx));
 }
@@ -530,9 +530,9 @@ inline llvm::Function* GenerateIntrinsicFunctionDecl(
         CJC_ASSERT(value);
         CJC_ASSERT(value->GetRawValue());
         auto paramType = value->GetRawValue()->getType();
-        if (IsStructPtrType(paramType) && !value->GetCGType()->IsCGTI()) {
+        if (value->GetCGType()->IsStructPtrType() && !value->GetCGType()->IsCGTI()) {
             if (REFLECT_INTRINSIC_FUNC.find(name) == REFLECT_INTRINSIC_FUNC.end()) {
-                (void)parameterTypes.emplace_back(irBuilder.getInt8PtrTy(1));
+                (void)parameterTypes.emplace_back(irBuilder.getPtrTy(1));
             }
             if (paramType->getPointerAddressSpace() != 1) {
                 paramType = value->GetCGType()->GetPointerElementType()->GetLLVMType()->getPointerTo(1);
@@ -577,13 +577,13 @@ llvm::Value* IRBuilder2::CallIntrinsicFunction(llvm::Type* retType, const std::s
         CJC_ASSERT(value);
         CJC_ASSERT(value->GetRawValue());
         auto llvmVal = value->GetRawValue();
-        if (IsStructPtrType(llvmVal->getType()) && !value->GetCGType()->IsCGTI()) {
+        if (value->GetCGType()->IsStructPtrType() && !value->GetCGType()->IsCGTI()) {
             // Insert the basePtr for the structure argument.
             if (REFLECT_INTRINSIC_FUNC.find(name) == REFLECT_INTRINSIC_FUNC.end()) {
                 if (auto basePtr = cgMod.GetCGContext().GetBasePtrOf(llvmVal)) {
                     parametersValues.emplace_back(basePtr);
                 } else {
-                    parametersValues.emplace_back(llvm::Constant::getNullValue(getInt8PtrTy(1)));
+                    parametersValues.emplace_back(llvm::Constant::getNullValue(getPtrTy(1)));
                 }
             }
             if (llvmVal->getType()->getPointerAddressSpace() != 1) {
@@ -612,7 +612,7 @@ llvm::Value* IRBuilder2::CallSpawnIntrinsic(
     // otherwise, `obj` is a struct Clsoure and `executeFuncName` is `Future.execuClosure`.
     auto rtFuncName =
         spawnWithFuture ? PREFIX_OF_BACKEND_SYMS + "NewCJThread" : PREFIX_OF_BACKEND_SYMS + "NewCJThreadNoReturn";
-    auto i8PtrTy = llvm::Type::getInt8PtrTy(GetLLVMContext());
+    auto i8PtrTy = llvm::PointerType::getUnqual(GetLLVMContext());
     std::vector<CGValue*> args = {&cgFunc, &obj};
     auto futureTIVal = CGValue(spawnWithFuture ? futureTI : CreateBitCast(futureTI, i8PtrTy), CGType::GetCGTI(cgMod));
     if (threadCtx.has_value()) {
@@ -693,7 +693,7 @@ namespace {
 llvm::Function* GetGCIntrinsicAlloc(const CGModule& cgMod, bool isLocal)
 {
     auto module = cgMod.GetLLVMModule();
-    auto function = llvm::Intrinsic::getDeclaration(module, static_cast<llvm::Intrinsic::ID>(
+    auto function = llvm::Intrinsic::getOrInsertDeclaration(module, static_cast<llvm::Intrinsic::ID>(
         isLocal ? llvm::Intrinsic::cj_malloc_local_object : llvm::Intrinsic::cj_malloc_object));
     function->addAttributeAtIndex(static_cast<llvm::Intrinsic::ID>(llvm::AttributeList::ReturnIndex),
         llvm::Attribute::get(function->getContext(), llvm::Attribute::NoAlias));
@@ -731,7 +731,7 @@ llvm::Instruction* IRBuilder2::CallClassIntrinsicAlloc(const std::vector<llvm::V
 {
     CJC_ASSERT(parameters.size() == 2U);
     auto allocFunc = GetGCIntrinsicAlloc(cgMod, isLocal);
-    auto fixedParams = {CreateBitCast(parameters[0], getInt8PtrTy()), parameters[1]};
+    auto fixedParams = {CreateBitCast(parameters[0], getPtrTy()), parameters[1]};
     auto callInst = CreateCallOrInvoke(allocFunc, fixedParams);
     callInst->addAttributeAtIndex(
         llvm::AttributeList::ReturnIndex, llvm::Attribute::get(GetLLVMContext(), llvm::Attribute::NoAlias));
@@ -930,7 +930,7 @@ llvm::Value* IRBuilder2::CallAtomicIntrinsics(const CHIR::IntrinsicBase& intrins
     // obj
     parameters.push_back(**args[0]);
     // fieldptr
-    fieldPtr = CreateBitCast(fieldPtr, getInt8PtrTy(1U)->getPointerTo(fieldPtr->getType()->getPointerAddressSpace()));
+    fieldPtr = CreateBitCast(fieldPtr, getPtrTy(1U)->getPointerTo(fieldPtr->getType()->getPointerAddressSpace()));
     parameters.push_back(fieldPtr);
     // Prepare memoryOrder arguments.
     // Currently, Cangjie only supports one memory order `SeqCst`.
@@ -1041,8 +1041,8 @@ llvm::Value* IRBuilder2::CallIntrinsicForUninitialized(const CHIR::Type& ty)
         auto [handleRef, handleNonRef, handleNothing, getRes] =
             Vec2Tuple<4>(CreateAndInsertBasicBlocks({GenNameForBB("handle_ref"), GenNameForBB("handle_non_ref"),
                 GenNameForBB("handle_nothing"), GenNameForBB("get_uninitialized_value")}));
-        auto ti = CreateBitCast(CreateTypeInfo(ty), getInt8PtrTy());
-        auto nothingTi = CreateBitCast(CGType::GetNothingCGType(cgMod)->GetOrCreateTypeInfo(), getInt8PtrTy());
+        auto ti = CreateBitCast(CreateTypeInfo(ty), getPtrTy());
+        auto nothingTi = CreateBitCast(CGType::GetNothingCGType(cgMod)->GetOrCreateTypeInfo(), getPtrTy());
         auto isNothing =
             CreateIntrinsic(llvm::Intrinsic::expect, {getInt1Ty()}, {CreateICmpEQ(ti, nothingTi), getFalse()});
         CreateCondBr(isNothing, handleNothing, handleRef);
@@ -1062,7 +1062,7 @@ llvm::Value* IRBuilder2::CallIntrinsicForUninitialized(const CHIR::Type& ty)
         CreateBr(getRes);
         // Select value according to the predecessor:
         SetInsertPoint(getRes);
-        auto p1i8 = getInt8PtrTy(1U);
+        auto p1i8 = getPtrTy(1U);
         auto phi = CreatePHI(p1i8, 2U);
         phi->addIncoming(llvm::ConstantPointerNull::get(p1i8), lastBBOfHandleRef);
         phi->addIncoming(zeroValue, lastBBOfHandleNonRef);
@@ -1091,8 +1091,8 @@ llvm::Value* IRBuilder2::VArrayInitedByLambda(
         CGType::GetOrCreate(cgMod, abstractMethod->GetType(), CGType::TypeExtraInfo{0, true, false, true, {}}));
     auto autoEnvPayload = GetPayloadFromObject(*autoEnv);
     auto initFuncPtr =
-        CreateConstGEP1_32(getInt8PtrTy(), autoEnvPayload, static_cast<unsigned>(abstractMethodIdx), "virtualFPtr");
-    initFuncPtr = CreateLoad(getInt8PtrTy(), initFuncPtr);
+        CreateConstGEP1_32(getPtrTy(), autoEnvPayload, static_cast<unsigned>(abstractMethodIdx), "virtualFPtr");
+    initFuncPtr = CreateLoad(getPtrTy(), initFuncPtr);
     initFuncPtr = CreateBitCast(initFuncPtr, initFuncCGType->GetLLVMFunctionType()->getPointerTo());
 
     auto arrayCGType = CGType::GetOrCreate(cgMod, &vArrayType);
@@ -1171,18 +1171,18 @@ llvm::Value* IRBuilder2::VArrayInitedByItem(llvm::Value* varrayLen, const CGValu
 llvm::Value* IRBuilder2::CallIntrinsicFloatToIntegerSat(llvm::Type& destTy, llvm::Value& srcValue, bool isSigned)
 {
     auto id = static_cast<llvm::Intrinsic::ID>(isSigned ? llvm::Intrinsic::fptosi_sat : llvm::Intrinsic::fptoui_sat);
-    llvm::Function* func = llvm::Intrinsic::getDeclaration(GetLLVMModule(), id, {&destTy, srcValue.getType()});
+    llvm::Function* func = llvm::Intrinsic::getOrInsertDeclaration(GetLLVMModule(), id, {&destTy, srcValue.getType()});
     return CreateCall(func, &srcValue);
 }
 
 llvm::Instruction* IRBuilder2::CallIntrinsicGetTypeInfo(const std::vector<llvm::Value*>& parameters)
 {
     CJC_ASSERT(parameters.size() == 3U);
-    llvm::Function* func = llvm::Intrinsic::getDeclaration(cgMod.GetLLVMModule(), llvm::Intrinsic::cj_get_type_info);
+    llvm::Function* func = llvm::Intrinsic::getOrInsertDeclaration(cgMod.GetLLVMModule(), llvm::Intrinsic::cj_get_type_info);
     auto fixedParams = {
-        CreateBitCast(parameters[0], getInt8PtrTy()),
+        CreateBitCast(parameters[0], getPtrTy()),
         parameters[1],
-        CreateBitCast(parameters[2], getInt8PtrTy()->getPointerTo()),
+        CreateBitCast(parameters[2], getPtrTy()->getPointerTo()),
     };
     return CreateCall(func, fixedParams);
 }
@@ -1191,11 +1191,11 @@ llvm::Instruction* IRBuilder2::CallIntrinsicGetFieldOffset(const std::vector<llv
 {
     CJC_ASSERT(parameters.size() == 2U || parameters.size() == 3U);
     CJC_ASSERT(parameters[1]->getType()->isIntegerTy(64U));
-    llvm::Function* func = llvm::Intrinsic::getDeclaration(cgMod.GetLLVMModule(), llvm::Intrinsic::cj_get_field_offset);
+    llvm::Function* func = llvm::Intrinsic::getOrInsertDeclaration(cgMod.GetLLVMModule(), llvm::Intrinsic::cj_get_field_offset);
     const size_t idxTypeinfo = 0;
     const size_t idxIndex = 1;
     std::vector<llvm::Value*> fixedParams = {
-        CreateBitCast(parameters[idxTypeinfo], getInt8PtrTy()), parameters[idxIndex]};
+        CreateBitCast(parameters[idxTypeinfo], getPtrTy()), parameters[idxIndex]};
     // llvm.cj.get.field.offset needs 3 arguments: typeinfo, index, pre-offset
     // If only 2 arguments are provided, it means the default value of pre-offset is 0.
     if (parameters.size() == 2U) {
@@ -1210,8 +1210,8 @@ llvm::Instruction* IRBuilder2::CallIntrinsicGetFieldOffset(const std::vector<llv
 llvm::Instruction* IRBuilder2::CallIntrinsicIsSubtype(const std::vector<llvm::Value*>& parameters)
 {
     CJC_ASSERT(parameters.size() == 2U);
-    llvm::Function* func = llvm::Intrinsic::getDeclaration(cgMod.GetLLVMModule(), llvm::Intrinsic::cj_is_subtype);
-    auto fixedParams = {CreateBitCast(parameters[0], getInt8PtrTy()), CreateBitCast(parameters[1], getInt8PtrTy())};
+    llvm::Function* func = llvm::Intrinsic::getOrInsertDeclaration(cgMod.GetLLVMModule(), llvm::Intrinsic::cj_is_subtype);
+    auto fixedParams = {CreateBitCast(parameters[0], getPtrTy()), CreateBitCast(parameters[1], getPtrTy())};
     return CreateCall(func, fixedParams);
 }
 
@@ -1219,8 +1219,8 @@ llvm::Instruction* IRBuilder2::CallIntrinsicIsTupleTypeOf(const std::vector<llvm
 {
     CJC_ASSERT(parameters.size() == 3U);
     auto boolTy = getInt1Ty();
-    auto pi8 = getInt8PtrTy();
-    auto p1i8 = getInt8PtrTy(1U);
+    auto pi8 = getPtrTy();
+    auto p1i8 = getPtrTy(1U);
     auto objectLLVMType = parameters[0]->getType();
 
     bool isRefType = objectLLVMType->isPointerTy() && objectLLVMType->getPointerAddressSpace() == 1U;
@@ -1236,8 +1236,8 @@ llvm::Instruction* IRBuilder2::CallIntrinsicIsTypeEqualTo(const std::vector<llvm
 {
     CJC_ASSERT(parameters.size() == 2U);
     llvm::Function* func =
-        llvm::Intrinsic::getDeclaration(cgMod.GetLLVMModule(), llvm::Intrinsic::cj_is_typeinfo_equal);
-    auto fixedParams = {CreateBitCast(parameters[0], getInt8PtrTy()), CreateBitCast(parameters[1], getInt8PtrTy())};
+        llvm::Intrinsic::getOrInsertDeclaration(cgMod.GetLLVMModule(), llvm::Intrinsic::cj_is_typeinfo_equal);
+    auto fixedParams = {CreateBitCast(parameters[0], getPtrTy()), CreateBitCast(parameters[1], getPtrTy())};
     return CreateCall(func, fixedParams);
 }
 
@@ -1247,9 +1247,9 @@ llvm::Instruction* IRBuilder2::CallIntrinsicAllocaGeneric(const std::vector<llvm
     auto curLoc = getCurrentDebugLocation();
     SetCurrentDebugLocation(llvm::DebugLoc());
     CJC_ASSERT(parameters.size() == 2U);
-    llvm::Function* func = llvm::Intrinsic::getDeclaration(cgMod.GetLLVMModule(),
+    llvm::Function* func = llvm::Intrinsic::getOrInsertDeclaration(cgMod.GetLLVMModule(),
         isLocal ? llvm::Intrinsic::cj_alloca_local_generic : llvm::Intrinsic::cj_alloca_generic);
-    auto fixedParams = {CreateBitCast(parameters[0], getInt8PtrTy()), parameters[1]};
+    auto fixedParams = {CreateBitCast(parameters[0], getPtrTy()), parameters[1]};
     auto inst = CreateCallOrInvoke(func, fixedParams);
     SetCurrentDebugLocation(curLoc);
     return inst;
@@ -1258,9 +1258,9 @@ llvm::Instruction* IRBuilder2::CallIntrinsicAllocaGeneric(const std::vector<llvm
 llvm::Instruction* IRBuilder2::CallIntrinsicGCWriteGeneric(const std::vector<llvm::Value*>& parameters, bool isLocal)
 {
     CJC_ASSERT(parameters.size() == 4U);
-    llvm::Function* func = llvm::Intrinsic::getDeclaration(cgMod.GetLLVMModule(),
+    llvm::Function* func = llvm::Intrinsic::getOrInsertDeclaration(cgMod.GetLLVMModule(),
         isLocal ? llvm::Intrinsic::cj_maybe_local_write_generic : llvm::Intrinsic::cj_gcwrite_generic);
-    auto fixedParams = {parameters[0], CreateBitCast(parameters[1], getInt8PtrTy(1U)), parameters[2], parameters[3]};
+    auto fixedParams = {parameters[0], CreateBitCast(parameters[1], getPtrTy(1U)), parameters[2], parameters[3]};
     return CreateCall(func, fixedParams);
 }
 
@@ -1268,24 +1268,24 @@ llvm::Instruction* IRBuilder2::CallGCWriteGenericPayload(const std::vector<llvm:
 {
     CJC_ASSERT(parameters.size() == 3U);
     llvm::Function* func =
-        llvm::Intrinsic::getDeclaration(cgMod.GetLLVMModule(), llvm::Intrinsic::cj_gcwrite_generic_payload);
+        llvm::Intrinsic::getOrInsertDeclaration(cgMod.GetLLVMModule(), llvm::Intrinsic::cj_gcwrite_generic_payload);
     return CreateCall(func, parameters);
 }
 
 llvm::Instruction* IRBuilder2::CallGCReadGeneric(const std::vector<llvm::Value*>& parameters)
 {
     CJC_ASSERT(parameters.size() == 4U);
-    llvm::Function* func = llvm::Intrinsic::getDeclaration(cgMod.GetLLVMModule(), llvm::Intrinsic::cj_gcread_generic);
-    auto fixedParams = {parameters[0], parameters[1], CreateBitCast(parameters[2], getInt8PtrTy(1U)), parameters[3]};
+    llvm::Function* func = llvm::Intrinsic::getOrInsertDeclaration(cgMod.GetLLVMModule(), llvm::Intrinsic::cj_gcread_generic);
+    auto fixedParams = {parameters[0], parameters[1], CreateBitCast(parameters[2], getPtrTy(1U)), parameters[3]};
     return CreateCall(func, fixedParams);
 }
 
 llvm::Instruction* IRBuilder2::CallIntrinsicMTable(const std::vector<llvm::Value*>& parameters)
 {
     CJC_ASSERT(parameters.size() == 3U);
-    llvm::Function* func = llvm::Intrinsic::getDeclaration(cgMod.GetLLVMModule(), llvm::Intrinsic::cj_get_mtable_func);
+    llvm::Function* func = llvm::Intrinsic::getOrInsertDeclaration(cgMod.GetLLVMModule(), llvm::Intrinsic::cj_get_mtable_func);
     auto fixedParams = {
-        CreateBitCast(parameters[0], getInt8PtrTy()), CreateBitCast(parameters[1], getInt8PtrTy()), parameters[2]};
+        CreateBitCast(parameters[0], getPtrTy()), CreateBitCast(parameters[1], getPtrTy()), parameters[2]};
     return CreateCall(func, fixedParams);
 }
 
@@ -1293,17 +1293,17 @@ llvm::Instruction* IRBuilder2::CallIntrinsicMethodOuterType(const std::vector<ll
 {
     CJC_ASSERT(parameters.size() == 3U);
     llvm::Function* func =
-        llvm::Intrinsic::getDeclaration(GetLLVMModule(), llvm::Intrinsic::cj_get_method_outertype);
+        llvm::Intrinsic::getOrInsertDeclaration(GetLLVMModule(), llvm::Intrinsic::cj_get_method_outertype);
     auto fixedParams = {
-        CreateBitCast(parameters[0], getInt8PtrTy()), CreateBitCast(parameters[1], getInt8PtrTy()), parameters[2]};
+        CreateBitCast(parameters[0], getPtrTy()), CreateBitCast(parameters[1], getPtrTy()), parameters[2]};
     return CreateCall(func, fixedParams);
 }
 
 llvm::Instruction* IRBuilder2::CallIntrinsicGetVTableFunc(
     llvm::Value* ti, llvm::Value* introTypeIdx, llvm::Value* funcOffset, llvm::Value* introTI)
 {
-    llvm::Function* func = llvm::Intrinsic::getDeclaration(cgMod.GetLLVMModule(), llvm::Intrinsic::cj_get_vtable_func);
-    auto i8Ptr = getInt8PtrTy();
+    llvm::Function* func = llvm::Intrinsic::getOrInsertDeclaration(cgMod.GetLLVMModule(), llvm::Intrinsic::cj_get_vtable_func);
+    auto i8Ptr = getPtrTy();
     return CreateCall(func, {CreateBitCast(ti, i8Ptr), introTypeIdx, funcOffset, CreateBitCast(introTI, i8Ptr)});
 }
 
@@ -1312,8 +1312,8 @@ llvm::Instruction* IRBuilder2::CallIntrinsicAssignGeneric(const std::vector<llvm
 {
     CJC_ASSERT(parameters.size() == 3U);
     auto intrinsic = isLocal ? llvm::Intrinsic::cj_assign_local_generic : llvm::Intrinsic::cj_assign_generic;
-    llvm::Function* func = llvm::Intrinsic::getDeclaration(cgMod.GetLLVMModule(), intrinsic);
-    auto fixedParams = {parameters[0], parameters[1], CreateBitCast(parameters[2], getInt8PtrTy())};
+    llvm::Function* func = llvm::Intrinsic::getOrInsertDeclaration(cgMod.GetLLVMModule(), intrinsic);
+    auto fixedParams = {parameters[0], parameters[1], CreateBitCast(parameters[2], getPtrTy())};
     return CreateCall(func, fixedParams);
 }
 
@@ -1489,8 +1489,8 @@ llvm::Value* IRBuilder2::CallInteropIntrinsics(
 namespace {
 llvm::Value* GetRealUUIDForAutoEnvClass(IRBuilder2& irBuilder, llvm::Value* obj)
 {
-    auto i80PtrTy = irBuilder.getInt8PtrTy();
-    auto i81PtrTy = irBuilder.getInt8PtrTy(1U);
+    auto i80PtrTy = irBuilder.getPtrTy();
+    auto i81PtrTy = irBuilder.getPtrTy(1U);
     const size_t realAutoEnvClassIdx = 2;
     auto [judgeBB, wrapperClassBB, endBB] = Vec2Tuple<3>(irBuilder.CreateAndInsertBasicBlocks({"judge", "wrapperClass", "end"}));
 

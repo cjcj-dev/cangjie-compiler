@@ -92,7 +92,7 @@ llvm::Value* GenerateFuncPtrForNonAutoEnv(IRBuilder2& irBuilder, llvm::Value* th
 
 llvm::Value* GenerateFuncPtrForAutoEnv(IRBuilder2& irBuilder, CHIRInvokeWrapper& invoke)
 {
-    auto i8PtrTy = irBuilder.getInt8PtrTy();
+    auto i8PtrTy = irBuilder.getPtrTy();
     auto funcName = invoke.GetMethodName();
     auto methodIdx = CHIR::GetMethodIdxInAutoEnvObject(funcName);
     auto payload = irBuilder.GetPayloadFromObject(**(irBuilder.GetCGModule() | invoke.GetObject()));

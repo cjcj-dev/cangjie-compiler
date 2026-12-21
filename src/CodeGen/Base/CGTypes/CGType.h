@@ -118,6 +118,15 @@ public:
 
     bool IsReference() const;
 
+    /**
+     * True if this is a cfunc pointer type whose parameter or return type was still incomplete when
+     * the LLVM type was generated (formerly encoded as the literal struct pointer `{}*`).
+     */
+    bool IsIncompleteCFuncPtr() const
+    {
+        return incompleteCFuncPtr;
+    }
+
     bool IsFuncPtrType() const
     {
         return IsPointerType() && GetPointerElementType()->GetLLVMType()->isFunctionTy();
@@ -411,6 +420,7 @@ protected:
     CGContext& cgCtx;
     const CHIR::Type& chirType;
     llvm::Type* llvmType{nullptr};
+    bool incompleteCFuncPtr{false};
     llvm::StructType* layoutType{nullptr}; /**< For type contains fields, it saves the layout of its fields. */
     llvm::GlobalVariable* typeInfo{nullptr};
     llvm::GlobalVariable* typeTemplate{nullptr};

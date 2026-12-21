@@ -204,7 +204,8 @@ void FunctionGeneratorImpl::EmitIR()
     }
 
     if (!ShouldReturnVoid(chirFunc)) {
-        SetSRetAttrForStructReturnType(*chirFuncTy, *rawFunction);
+        SetSRetAttrForStructReturnType(
+            *chirFuncTy, *rawFunction, CGType::GetOrCreate(cgMod, chirFuncTy->GetReturnType())->GetLLVMType());
     }
 
     auto entryBB = chirFunc.GetBody()->GetEntryBlock();
@@ -277,7 +278,8 @@ void EmitImportedCFuncIR(CGModule& cgMod, const std::vector<CHIR::Function*>& im
             cgFunc->GetRawFunction()->addFnAttr(CodeGen::INTERNAL_CFUNC_ATTR);
         }
 
-        SetSRetAttrForStructReturnType(*chirFuncTy, *cgFunc->GetRawFunction());
+        SetSRetAttrForStructReturnType(*chirFuncTy, *cgFunc->GetRawFunction(),
+            CGType::GetOrCreate(cgMod, chirFuncTy->GetReturnType())->GetLLVMType());
     }
 }
 } // namespace CodeGen

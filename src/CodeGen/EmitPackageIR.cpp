@@ -553,7 +553,7 @@ llvm::Function* CreateMainFunc(const CGModule& cgMod)
 #ifdef CANGJIE_CODEGEN_CJNATIVE_BACKEND
     auto& context = cgMod.GetCGContext().GetLLVMContext();
     auto i32Ty = llvm::Type::getInt32Ty(context);
-    auto i8PtrPtrTy = llvm::Type::getInt8PtrTy(context)->getPointerTo();
+    auto i8PtrPtrTy = llvm::PointerType::getUnqual(context)->getPointerTo();
     auto voidType = llvm::Type::getVoidTy(context);
     auto mainFuncType = llvm::FunctionType::get(voidType, {i32Ty, i8PtrPtrTy}, false);
     mainFunc = llvm::cast<llvm::Function>(module->getOrInsertFunction("main", mainFuncType).getCallee());

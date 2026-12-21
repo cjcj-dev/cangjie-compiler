@@ -39,7 +39,7 @@ llvm::Value* CodeGen::GenerateInstanceOf(IRBuilder2& irBuilder, const CHIR::Inst
         irBuilder.CreateCondBr(isTuple, isTupleBB, nonTupleBB);
 
         irBuilder.SetInsertPoint(isTupleBB);
-        auto nullPtr = llvm::Constant::getNullValue(irBuilder.getInt8PtrTy());
+        auto nullPtr = llvm::Constant::getNullValue(irBuilder.getPtrTy());
         auto isTupleRet = irBuilder.CallIntrinsicIsTupleTypeOf({*objectVal, nullPtr, targetTi});
         irBuilder.CreateBr(endBB);
 
@@ -56,7 +56,7 @@ llvm::Value* CodeGen::GenerateInstanceOf(IRBuilder2& irBuilder, const CHIR::Inst
         auto instanceTi = irBuilder.GetTypeInfoFromObject(*objectVal);
         return irBuilder.CallIntrinsicIsSubtype({instanceTi, targetTi});
     } else if (objectCHIRType->IsTuple()) {
-        auto i8PtrTy = llvm::Type::getInt8PtrTy(irBuilder.GetLLVMContext());
+        auto i8PtrTy = llvm::PointerType::getUnqual(irBuilder.GetLLVMContext());
         auto instanceTi = objectVal.GetCGType()->GetSize().has_value() ? irBuilder.CreateTypeInfo(objectCHIRType)
                                                                        : llvm::Constant::getNullValue(i8PtrTy);
         return irBuilder.CallIntrinsicIsTupleTypeOf({*objectVal, instanceTi, targetTi});

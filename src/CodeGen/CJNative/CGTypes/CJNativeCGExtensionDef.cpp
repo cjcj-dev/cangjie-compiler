@@ -58,7 +58,7 @@ llvm::Constant* CGExtensionDef::GetTargetType(CGModule& cgModule, const CHIR::Ty
     } else {
         res = cgType->GetOrCreateTypeInfo();
     }
-    return llvm::ConstantExpr::getBitCast(res, llvm::Type::getInt8PtrTy(cgModule.GetLLVMContext()));
+    return llvm::ConstantExpr::getBitCast(res, llvm::PointerType::getUnqual(cgModule.GetLLVMContext()));
 }
 
 llvm::Value* CGExtensionDef::CreateTypeComparison(
@@ -107,14 +107,14 @@ llvm::Value* CGExtensionDef::CreateTypeComparison(
         auto realTypeTemplatePtr =
             irBuilder.CreateStructGEP(typeInfoType, typeInfo, static_cast<size_t>(TYPEINFO_SOURCE_GENERIC));
         auto realTypeTemplate =
-            irBuilder.LLVMIRBuilder2::CreateLoad(irBuilder.getInt8PtrTy(), realTypeTemplatePtr, prefix + "_tt");
+            irBuilder.LLVMIRBuilder2::CreateLoad(irBuilder.getPtrTy(), realTypeTemplatePtr, prefix + "_tt");
         auto typeCmp = irBuilder.CreateICmpEQ(realTypeTemplate, GetTargetType(cgMod, *derefType));
         HandleShortcutBranch(irBuilder, typeCmp, prefix + "_tt");
         auto backupBB = irBuilder.GetInsertBlock();
         auto backupIt = irBuilder.GetInsertPoint();
         irBuilder.SetInsertPointForPreparingTypeInfo();
         auto typeInfosPtr = irBuilder.CreateStructGEP(typeInfoType, typeInfo, static_cast<size_t>(TYPEINFO_TYPE_ARGS));
-        llvm::Value* typeInfos = irBuilder.LLVMIRBuilder2::CreateLoad(irBuilder.getInt8PtrTy(), typeInfosPtr);
+        llvm::Value* typeInfos = irBuilder.LLVMIRBuilder2::CreateLoad(irBuilder.getPtrTy(), typeInfosPtr);
         typeInfos = irBuilder.CreateBitCast(typeInfos, typeInfoType->getPointerTo()->getPointerTo());
         irBuilder.SetInsertPoint(backupBB, backupIt);
         return CreateCompareArgs(irBuilder, typeInfos, derefType->GetTypeArgs(), prefix);
@@ -206,7 +206,7 @@ llvm::Value* CGExtensionDef::GetTypeInfoWithPath(IRBuilder2& irBuilder, const CH
         irBuilder.SetInsertPoint(backupBB, backupIt);
         if (!remainPath.empty()) {
             auto typeInfosPtr = irBuilder.CreateStructGEP(typeInfoType, curTi, static_cast<size_t>(TYPEINFO_TYPE_ARGS));
-            typeArgs = irBuilder.LLVMIRBuilder2::CreateLoad(irBuilder.getInt8PtrTy(), typeInfosPtr);
+            typeArgs = irBuilder.LLVMIRBuilder2::CreateLoad(irBuilder.getPtrTy(), typeInfosPtr);
             typeArgs = irBuilder.CreateBitCast(typeArgs, typeInfoPtrType->getPointerTo());
         }
     }
@@ -296,7 +296,7 @@ llvm::Constant* CGExtensionDef::GenerateWhereConditionFn()
         return !isAllTypeArgsGeneric && chirDef.GetCustomKind() == CHIR::CustomDefKind::TYPE_EXTEND &&
             genericTypes != targetType->GetTypeArgs();
     };
-    auto i8PtrTy = llvm::Type::getInt8PtrTy(llvmCtx);
+    auto i8PtrTy = llvm::PointerType::getUnqual(llvmCtx);
     auto targetCGType = CGType::GetOrCreate(cgMod, targetType);
     if (!targetCGType->IsDynamicGI() || !needGenerateFnForGenericType()) {
         return llvm::Constant::getNullValue(i8PtrTy);
@@ -325,7 +325,7 @@ llvm::Constant* CGExtensionDef::GenerateOuterTi(const CHIR::VirtualMethodInfo& f
     auto& llvmCtx = cgMod.GetLLVMContext();
     if (funcInfo.GetVirtualMethod()->IsPureAbstract()) {
         return llvm::ConstantExpr::getIntToPtr(
-            llvm::ConstantInt::get(llvm::Type::getInt64Ty(llvmCtx), 0x1), llvm::Type::getInt8PtrTy(llvmCtx));
+            llvm::ConstantInt::get(llvm::Type::getInt64Ty(llvmCtx), 0x1), llvm::PointerType::getUnqual(llvmCtx));
     }
     auto parentType = DeRef(*funcInfo.GetInstParentType());
     if (parentType->GetTypeArgs().empty()) {
@@ -333,10 +333,10 @@ llvm::Constant* CGExtensionDef::GenerateOuterTi(const CHIR::VirtualMethodInfo& f
         // the value of `outerTypeinfo` is unimportant and can be filled with any data. To reduce
         // relocation, we choose to fill it with 0x1 instead of a TypeInfo pointer.
         return llvm::ConstantExpr::getIntToPtr(
-            llvm::ConstantInt::get(llvm::Type::getInt64Ty(llvmCtx), 0x1), llvm::Type::getInt8PtrTy(llvmCtx));
+            llvm::ConstantInt::get(llvm::Type::getInt64Ty(llvmCtx), 0x1), llvm::PointerType::getUnqual(llvmCtx));
     }
     auto outerTi = CGType::GetOrCreate(cgMod, parentType)->GetOrCreateTypeInfo();
-    return llvm::ConstantExpr::getBitCast(outerTi, llvm::Type::getInt8PtrTy(llvmCtx));
+    return llvm::ConstantExpr::getBitCast(outerTi, llvm::PointerType::getUnqual(llvmCtx));
 }
 
 llvm::Constant* CGExtensionDef::GenerateOuterTiFn(const CHIR::VirtualMethodInfo& funcInfo)
@@ -344,7 +344,7 @@ llvm::Constant* CGExtensionDef::GenerateOuterTiFn(const CHIR::VirtualMethodInfo&
     auto& llvmCtx = cgMod.GetLLVMContext();
     if (funcInfo.GetVirtualMethod()->IsPureAbstract()) {
         return llvm::ConstantExpr::getIntToPtr(
-            llvm::ConstantInt::get(llvm::Type::getInt64Ty(llvmCtx), 0x1), llvm::Type::getInt8PtrTy(llvmCtx));
+            llvm::ConstantInt::get(llvm::Type::getInt64Ty(llvmCtx), 0x1), llvm::PointerType::getUnqual(llvmCtx));
     }
 
     auto fnName = extendDefName + "_" + funcInfo.GetVirtualMethod()->GetIdentifierWithoutPrefix() + "_GetOuterTiFn";
@@ -367,14 +367,14 @@ llvm::Constant* CGExtensionDef::GenerateOuterTiFn(const CHIR::VirtualMethodInfo&
         CJC_ASSERT_WITH_MSG(
             false, "GenerateOuterTiFn should not be called multiple times for the same function. Something is wrong.");
     }
-    return llvm::ConstantExpr::getBitCast(getOuterTiFn, llvm::Type::getInt8PtrTy(llvmCtx));
+    return llvm::ConstantExpr::getBitCast(getOuterTiFn, llvm::PointerType::getUnqual(llvmCtx));
 }
 
 llvm::Constant* CGExtensionDef::GenerateFuncTableForType(
     const CHIR::ClassType& inheritedType, const CHIR::VTableInType& vtableInType)
 {
     auto& llvmCtx = cgMod.GetLLVMContext();
-    auto i8PtrType = llvm::Type::getInt8PtrTy(llvmCtx);
+    auto i8PtrType = llvm::PointerType::getUnqual(llvmCtx);
     if (vtableInType.IsEmpty()) {
         return llvm::Constant::getNullValue(i8PtrType);
     }
@@ -411,7 +411,7 @@ std::pair<llvm::Constant*, bool> CGExtensionDef::GenerateInterfaceFn(const CHIR:
 {
     CJC_ASSERT(!inheritedType.IsGeneric());
     auto& llvmCtx = cgMod.GetLLVMContext();
-    auto i8PtrTy = llvm::Type::getInt8PtrTy(llvmCtx);
+    auto i8PtrTy = llvm::PointerType::getUnqual(llvmCtx);
     if (auto cgType = CGType::GetOrCreate(cgMod, &inheritedType); cgType && !cgType->IsDynamicGI()) {
         auto ti = cgType->GetOrCreateTypeInfo();
         return {llvm::ConstantExpr::getBitCast(ti, i8PtrTy), true};
@@ -446,7 +446,7 @@ std::vector<llvm::Constant*> CGExtensionDef::GetEmptyExtensionDefContent(CGModul
     auto& llvmCtx = cgMod.GetLLVMContext();
     auto i8NullVal = llvm::ConstantInt::getNullValue(llvm::Type::getInt8Ty(llvmCtx));
     auto i16NullVal = llvm::ConstantInt::getNullValue(llvm::Type::getInt16Ty(llvmCtx));
-    auto i8PtrNullVal = llvm::ConstantInt::getNullValue(llvm::Type::getInt8PtrTy(llvmCtx));
+    auto i8PtrNullVal = llvm::ConstantInt::getNullValue(llvm::PointerType::getUnqual(llvmCtx));
     std::vector<llvm::Constant*> defConstants(static_cast<unsigned>(EXTENSION_DEF_FIELDS_NUM));
     defConstants[static_cast<size_t>(IS_INTERFACE_TI)] = i8NullVal;
     defConstants[static_cast<size_t>(INTERFACE_FN_OR_INTERFACE_TI)] = i8PtrNullVal;

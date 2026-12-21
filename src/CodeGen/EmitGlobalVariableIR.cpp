@@ -72,7 +72,7 @@ void GlobalVariableGeneratorImpl::EmitIR()
         if (quickGVs.find(chirGV) == quickGVs.end()) {
             continue;
         }
-        const auto align = cgMod.GetLLVMModule()->getDataLayout().getPrefTypeAlignment(rawGV->getType());
+        const auto align = cgMod.GetLLVMModule()->getDataLayout().getPrefTypeAlign(rawGV->getType()).value();
         rawGV->setAlignment(llvm::MaybeAlign(align));
         if (auto literal = chirGV->GetInitializer()) {
             auto literalValue = HandleLiteralValue(irBuilder, *literal);
@@ -107,7 +107,8 @@ void GlobalVariableGeneratorImpl::EmitIR()
         // Latch semantics: once the module has contained any zero-sized
         // zero-initialized (i.e. .bss) global, a guard is wanted for the rest
         // of the module.
-        if (!rawGV->isConstant() && rawGV->hasInitializer() && rawGV->getInitializer()->isZeroValue()) {
+        if (!rawGV->isConstant() && rawGV->hasInitializer() && (rawGV->getInitializer()->isNullValue() ||
+            rawGV->getInitializer()->isNegativeZeroValue())) {
             needZeroSizeGuard = needZeroSizeGuard || dl.getTypeAllocSize(rawGV->getValueType()) == 0;
         }
     }

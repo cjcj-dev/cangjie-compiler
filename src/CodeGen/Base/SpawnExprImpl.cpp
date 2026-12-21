@@ -28,7 +28,7 @@ namespace {
 void GenerateCheckSpawnResult(IRBuilder2& irBuilder, llvm::Value* result)
 {
 #ifdef CANGJIE_CODEGEN_CJNATIVE_BACKEND
-    auto i8PtrTy = irBuilder.getInt8PtrTy();
+    auto i8PtrTy = irBuilder.getPtrTy();
     auto failure = llvm::ConstantPointerNull::get(i8PtrTy);
 
     auto compare = irBuilder.CreateICmpEQ(result, failure);
@@ -68,7 +68,7 @@ llvm::Value* GenerateSpawnWithExecuteFuture(IRBuilder2& irBuilder, const CHIR::S
 #ifdef CANGJIE_CODEGEN_CJNATIVE_BACKEND
     // The first field of `Future` must be a `Thread` object.
     auto threadObj =
-        irBuilder.CreateLoad(irBuilder.getInt8PtrTy(1), irBuilder.CreateGEP(*futureObj, {0}).GetRawValue());
+        irBuilder.CreateLoad(irBuilder.getPtrTy(1), irBuilder.CreateGEP(*futureObj, {0}).GetRawValue());
     // Call the setter function.
     auto& llvmCtx = irBuilder.GetLLVMContext();
     auto tiNullVal = llvm::ConstantPointerNull::get(CGType::GetOrCreateTypeInfoPtrType(llvmCtx));

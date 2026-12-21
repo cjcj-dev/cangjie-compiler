@@ -26,18 +26,6 @@ namespace {
 const unsigned int BITS_PER_BYTE = 8;
 const unsigned int BYTES_PER_WORD = 8;
 
-inline bool IsStructPtrTy(llvm::Type* type)
-{
-    CJC_NULLPTR_CHECK(type);
-    if (!type->isPointerTy()) {
-        return false;
-    }
-    auto ptrType = llvm::cast<llvm::PointerType>(type);
-    if (GetPointerElementType(ptrType)->isStructTy()) {
-        return true;
-    }
-    return false;
-}
 
 inline llvm::Type* GetArgType(const llvm::Function* func, unsigned idx)
 {
@@ -180,7 +168,7 @@ void LinuxAmd64CJNativeCGCFFI::AddFunctionAttr(const CHIR::FuncType& chirFuncTy,
     auto found1 = typeMap.find(chirFuncTy.GetReturnType());
     unsigned argIdx = 0;
     if (found1 != typeMap.end() && found1->second.IsIndirect()) {
-        AddSRetAttribute(llvmFunc.arg_begin());
+        AddSRetAttribute(llvmFunc.arg_begin(), CGType::GetOrCreate(cgMod, chirFuncTy.GetReturnType())->GetLLVMType());
         argIdx++;
     } else if (llvmFunc.getReturnType()->isIntegerTy(1)) {
         AddRetAttr(&llvmFunc, llvm::Attribute::ZExt);
@@ -203,9 +191,13 @@ void LinuxAmd64CJNativeCGCFFI::AddFunctionAttr(const CHIR::FuncType& chirFuncTy,
             continue;
         }
         if (*it == ProcessKind::INDIRECT) {
-            CJC_ASSERT(IsStructPtrTy(GetArgType(&llvmFunc, argIdx)));
+            // `kinds` is built per CHIR parameter, so its index selects the CHIR type of the byval pointee.
+            auto paramIdx = static_cast<size_t>(std::distance(kinds.begin(), it));
+            CJC_ASSERT(paramIdx < chirFuncTy.GetParamTypes().size());
+            auto byValType = CGType::GetOrCreate(cgMod, chirFuncTy.GetParamTypes()[paramIdx])->GetLLVMType();
+            CJC_ASSERT(GetArgType(&llvmFunc, argIdx)->isPointerTy() && byValType->isStructTy());
             auto argument = llvmFunc.arg_begin() + argIdx;
-            AddByValAttribute(argument, GetTypeAlignment(cgMod, *argument->getType()));
+            AddByValAttribute(argument, byValType, GetTypeAlignment(cgMod, *argument->getType()));
         }
     }
     AddFnAttr(&llvmFunc, llvm::Attribute::get(llvmFunc.getContext(), CodeGen::CFUNC_ATTR));
@@ -287,10 +279,9 @@ llvm::Value* LinuxAmd64CJNativeCGCFFI::ProcessRetValue(const llvm::Type& retType
         }
         return builder.LLVMIRBuilder2::CreateLoad(const_cast<llvm::Type*>(&retType), tmpVal);
     }
+    // With opaque pointers the struct-pointer -> retType-pointer bitcast is an identity; load directly.
     llvm::Value* castRes = &val;
-    if (!retType.isStructTy() && IsStructPtrTy(val.getType())) {
-        castRes = builder.CreateBitCast(&val, retType.getPointerTo());
-    }
+    CJC_ASSERT(castRes->getType()->isPointerTy());
     return builder.LLVMIRBuilder2::CreateLoad(const_cast<llvm::Type*>(&retType), castRes);
 }
 
@@ -346,7 +337,7 @@ ProcessKind LinuxAmd64CJNativeCGCFFI::GetParamType(
     llvm::Type* paramType = GetLLVMType(chirTy);
     // VArray as CFunc parameter pass by a i8*.
     if (chirTy.IsVArray()) {
-        paramType = llvm::Type::getInt8PtrTy(ctx.GetLLVMContext());
+        paramType = llvm::PointerType::getUnqual(ctx.GetLLVMContext());
     }
     if (paramType->isIntOrPtrTy()) {
         intNum -= intNum > 0 ? 1 : 0;
@@ -779,7 +770,7 @@ void LinuxAarch64CJNativeCGCFFI::AddFunctionAttr(const CHIR::FuncType& chirFuncT
     auto retTy = chirFuncTy.GetReturnType();
     auto found1 = typeMap.find(retTy);
     if (found1 != typeMap.end() && found1->second.IsIndirect()) {
-        AddSRetAttribute(llvmFunc.arg_begin());
+        AddSRetAttribute(llvmFunc.arg_begin(), CGType::GetOrCreate(cgMod, retTy)->GetLLVMType());
     }
     AddFnAttr(&llvmFunc, llvm::Attribute::get(llvmFunc.getContext(), CodeGen::CFUNC_ATTR));
 }
@@ -850,10 +841,9 @@ llvm::Value* LinuxAarch64CJNativeCGCFFI::ProcessRetValue(
     const llvm::Type& retType, llvm::Value& val, IRBuilder2& builder)
 {
     CJC_ASSERT(!retType.isVoidTy());
+    // With opaque pointers the struct-pointer -> retType-pointer bitcast is an identity; load directly.
     llvm::Value* castRes = &val;
-    if (!retType.isStructTy() && IsStructPtrTy(val.getType())) {
-        castRes = builder.CreateBitCast(&val, retType.getPointerTo());
-    }
+    CJC_ASSERT(castRes->getType()->isPointerTy());
     return builder.LLVMIRBuilder2::CreateLoad(const_cast<llvm::Type*>(&retType), castRes);
 }
 
@@ -892,7 +882,7 @@ ProcessKind LinuxAarch64CJNativeCGCFFI::GetParamType(CHIR::Type& chirTy, std::ve
     llvm::Type* paramType = GetLLVMType(chirTy);
     // VArray as CFunc parameter pass by a i8*.
     if (chirTy.IsVArray()) {
-        paramType = llvm::Type::getInt8PtrTy(ctx.GetLLVMContext());
+        paramType = llvm::PointerType::getUnqual(ctx.GetLLVMContext());
     }
     params.emplace_back(paramType);
     return ProcessKind::NO_PROCESS;
@@ -971,7 +961,7 @@ void MacAArch64CJNativeCGCFFI::AddFunctionAttr(const CHIR::FuncType& chirFuncTy,
     auto found1 = typeMap.find(chirFuncTy.GetReturnType());
     unsigned argIdx = 0;
     if (found1 != typeMap.end() && found1->second.IsIndirect()) {
-        AddSRetAttribute(llvmFunc.arg_begin());
+        AddSRetAttribute(llvmFunc.arg_begin(), CGType::GetOrCreate(cgMod, chirFuncTy.GetReturnType())->GetLLVMType());
         argIdx++;
     }
     auto& kinds = found->second.second;
@@ -1146,7 +1136,7 @@ ProcessKind MacAArch64CJNativeCGCFFI::GetParamType(CHIR::Type& chirTy, std::vect
     llvm::Type* paramType = GetLLVMType(chirTy);
     // VArray as CFunc parameter pass by a i8*.
     if (chirTy.IsVArray()) {
-        paramType = llvm::Type::getInt8PtrTy(ctx.GetLLVMContext());
+        paramType = llvm::PointerType::getUnqual(ctx.GetLLVMContext());
     }
     params.emplace_back(paramType);
     return ProcessKind::NO_PROCESS;
@@ -1224,9 +1214,10 @@ void WindowsAmd64CJNativeCGCFFI::AddFunctionAttr(const CHIR::FuncType& chirFuncT
         AddRetAttr(&llvmFunc, llvm::Attribute::ZExt);
     } else if (auto found = typeMap.find(retTy); found != typeMap.end() && found->second.IsIndirect()) {
         auto sretArg = llvmFunc.arg_begin();
-        AddSRetAttribute(sretArg);
+        auto sretType = CGType::GetOrCreate(cgMod, retTy)->GetLLVMType();
+        AddSRetAttribute(sretArg, sretType);
         sretArg->addAttr(llvm::Attribute::NoAlias);
-        auto align = llvm::Align(GetTypeAlignment(cgMod, *GetPointerElementType(sretArg->getType())));
+        auto align = llvm::Align(GetTypeAlignment(cgMod, *sretType));
         auto alignAttr = llvm::Attribute::getWithAlignment(llvmFunc.getContext(), align);
         sretArg->addAttr(alignAttr);
     }
@@ -1265,10 +1256,9 @@ llvm::Value* WindowsAmd64CJNativeCGCFFI::ProcessRetValue(
     const llvm::Type& retType, llvm::Value& val, IRBuilder2& builder)
 {
     CJC_ASSERT(!retType.isVoidTy());
+    // With opaque pointers the struct-pointer -> retType-pointer bitcast is an identity; load directly.
     llvm::Value* castRes = &val;
-    if (!retType.isStructTy() && IsStructPtrTy(val.getType())) {
-        castRes = builder.CreateBitCast(&val, retType.getPointerTo());
-    }
+    CJC_ASSERT(castRes->getType()->isPointerTy());
     return builder.LLVMIRBuilder2::CreateLoad(const_cast<llvm::Type*>(&retType), castRes);
 }
 
@@ -1329,7 +1319,7 @@ ProcessKind WindowsAmd64CJNativeCGCFFI::GetParamType(CHIR::Type& chirTy, std::ve
     llvm::Type* paramType = GetLLVMType(chirTy);
     // VArray as CFunc parameter pass by a i8*.
     if (chirTy.IsVArray()) {
-        paramType = llvm::Type::getInt8PtrTy(ctx.GetLLVMContext());
+        paramType = llvm::PointerType::getUnqual(ctx.GetLLVMContext());
     }
     params.emplace_back(paramType);
     return ProcessKind::NO_PROCESS;
@@ -1482,7 +1472,7 @@ ProcessKind LinuxOhosArm32CJNativeCGCFFI::GetParamType(CHIR::Type& chirTy, std::
     llvm::Type* paramType = GetLLVMType(chirTy);
     // VArray as CFunc parameter pass by a i8*.
     if (chirTy.IsVArray()) {
-        paramType = llvm::Type::getInt8PtrTy(ctx.GetLLVMContext());
+        paramType = llvm::PointerType::getUnqual(ctx.GetLLVMContext());
     }
     params.emplace_back(paramType);
     return ProcessKind::NO_PROCESS;

@@ -66,6 +66,12 @@ add_library(CangjieUnicodeUtils OBJECT ${UNICODE_UTIL_SRC})
 
 target_include_directories(CangjieUnicodeUtils PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_include_directories(CangjieUnicodeUtils PRIVATE ${UNICODE_DEPENDENCIES}/llvm/include)
+# LLVM 23's llvm/Support/Compiler.h includes the generated llvm/Config/llvm-config.h,
+# which only exists in the LLVM build/install tree.
+target_include_directories(CangjieUnicodeUtils PRIVATE ${CMAKE_BINARY_DIR}/third_party/llvm/include)
+if(TARGET cjnative)
+    add_dependencies(CangjieUnicodeUtils cjnative)
+endif()
 if(CANGJIE_GENERATE_UNICODE_TABLE)
     add_dependencies(CangjieUnicodeUtils GenerateNFCData)
     add_dependencies(CangjieUnicodeUtils GenerateWidthData)

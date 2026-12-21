@@ -6,6 +6,17 @@
 
 cmake_minimum_required(VERSION 3.16.5)
 project(cangjie)
+
+# Object libraries (e.g. CangjieCHIRExtra, CangjieAstSerialization) are linked into
+# libcangjie-lsp.so / libcangjie-frontend.so, so they must be position independent even
+# when no toolchain file (cmake/linux_toolchain.cmake) is used.
+if(NOT DEFINED CMAKE_POSITION_INDEPENDENT_CODE)
+    set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+endif()
+
+# Version suffix of the LLVM shared library on MinGW (LLVM-<major>.<minor>.dll).
+set(CANGJIE_LLVM_DYLIB_VERSION "23.1" CACHE STRING "LLVM dylib version suffix used for MinGW import libraries")
+option(CANGJIE_LLVM_SPLIT_DYLIB "Link LLVM-Foundation-<ver> in addition to LLVM-<ver> on MinGW" OFF)
 # Set default version if not provided externally
 if(NOT DEFINED CJ_SDK_VERSION)
     set(CJ_SDK_VERSION "0.0.1" CACHE STRING "Cangjie SDK Version")

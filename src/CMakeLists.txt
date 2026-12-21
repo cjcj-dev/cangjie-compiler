@@ -369,9 +369,15 @@ if (CANGJIE_CODEGEN_CJNATIVE_BACKEND)
     if(DARWIN)
         target_link_libraries(cangjie-frontend -lLLVM)
     elseif(MINGW)
-	    target_link_libraries(cangjie-frontend -lLLVM-15 -lLLVM-Foundation-15)
+        # LLVM 23 MinGW DLLs/import libs are named LLVM-<major>.<minor> (and LLVM-Foundation-<major>.<minor>
+        # when the fork splits the dylib), see llvm/tools/llvm-shlib/CMakeLists.txt.
+        target_link_libraries(cangjie-frontend -lLLVM-${CANGJIE_LLVM_DYLIB_VERSION})
+        if(CANGJIE_LLVM_SPLIT_DYLIB)
+            target_link_libraries(cangjie-frontend -lLLVM-Foundation-${CANGJIE_LLVM_DYLIB_VERSION})
+        endif()
     else()
-        target_link_libraries(cangjie-frontend -lLLVM-15)
+        # LLVM >= 18 ships an unversioned libLLVM.so linker name (SONAME libLLVM.so.<major>.<minor>).
+        target_link_libraries(cangjie-frontend -lLLVM)
     endif()
     target_link_directories(cangjie-frontend PUBLIC ${CMAKE_BINARY_DIR}/third_party/llvm/lib)
     install(

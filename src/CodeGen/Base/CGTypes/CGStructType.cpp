@@ -49,7 +49,7 @@ llvm::Type* CGStructType::GenLLVMType()
     const auto memberVarTypes = nonConstStructType.GetInstantiatedMemberTys(cgMod.GetCGContext().GetCHIRBuilder());
     for (auto& memberVarType : memberVarTypes) {
         auto cgType = CGType::GetOrCreate(cgMod, memberVarType);
-        auto& fieldType = fieldTypes.emplace_back(cgType->GetLLVMType());
+        (void)fieldTypes.emplace_back(cgType->GetLLVMType());
         if (IsCFunc(*memberVarType) && cgType->IsIncompleteCFuncPtr()) {
             litStructPtrIdx.emplace_back(idx);
         }

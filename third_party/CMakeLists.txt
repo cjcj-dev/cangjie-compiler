@@ -83,6 +83,11 @@ set(LLVM_DEP_LIB_NAMES
 list(TRANSFORM LLVM_DEP_LIB_NAMES PREPEND "lib")
 list(TRANSFORM LLVM_DEP_LIB_NAMES APPEND "${LLVM_LIB_SUFFIX}")
 set(LLVM_LINK_FLAGS -lpthread -lm)
+if(WIN32)
+    # Raw LLVM archives do not propagate LLVMSupport's system libraries.
+    # LLVM 23 uses RtlGetLastNtStatus from ntdll in mapLastWindowsError().
+    list(APPEND LLVM_LINK_FLAGS -lpsapi -lshell32 -lole32 -luuid -ladvapi32 -lws2_32 -lntdll)
+endif()
 
 if(CANGJIE_BUILD_CJDB AND NOT WIN32 AND NOT OHOS)
     list(APPEND LLVM_LINK_FLAGS -lncurses)

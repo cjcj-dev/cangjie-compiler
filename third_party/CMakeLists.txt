@@ -268,7 +268,10 @@ if(CANGJIE_CODEGEN_CJNATIVE_BACKEND) # i.e. "--compile-backend" option
         if(MINGW)
             list(APPEND LLVM_CMAKE_ARGS -DLLVM_SPLIT_LLVM_DYLIB=ON)
             list(APPEND LLVM_CMAKE_ARGS -DCOMPILER_RT_USE_BUILTINS_LIBRARY=TRUE)
-            list(APPEND LLVM_CMAKE_ARGS -DCOMPILER_RT_USE_LLVM_UNWINDER=TRUE)
+            # In LLVM 23, COMPILER_RT_USE_LLVM_UNWINDER=ON expects an in-tree libunwind
+            # CMake target (unwind_static/unwind_shared). MinGW already links the toolchain
+            # unwinder via --unwindlib=libunwind and -lunwind.
+            list(APPEND LLVM_CMAKE_ARGS -DCOMPILER_RT_USE_LLVM_UNWINDER=OFF)
             list(APPEND LLVM_CMAKE_ARGS -DSANITIZER_CXX_ABI=libc++)
             list(APPEND LLVM_CMAKE_ARGS -DLLVM_HOST_TRIPLE=x86_64-w64-mingw32)
             if(NOT CMAKE_HOST_WIN32)

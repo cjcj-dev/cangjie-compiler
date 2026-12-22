@@ -36,7 +36,7 @@ if(CMAKE_BUILD_TYPE
 endif()
 
 # when including llvm header files, the following warnings have to be excluded
-set(CJC_WITH_LLVM_EXTRA_WARNINGS ${CJC_EXTRA_WARNINGS} -Wno-sign-conversion -Wno-unused-parameter -Wno-float-conversion -Wno-shadow -Wno-switch-default)
+set(CJC_WITH_LLVM_EXTRA_WARNINGS ${CJC_EXTRA_WARNINGS} -Wno-sign-conversion -Wno-unused-parameter -Wno-float-conversion -Wno-shadow -Wno-switch-default -Wno-deprecated-declarations)
 include(CheckCXXCompilerFlag)
 if(${CMAKE_CXX_COMPILER_ID} STREQUAL "Clang" OR ${CMAKE_CXX_COMPILER_ID} STREQUAL "AppleClang")
     # gcc does not recognise these options
@@ -50,7 +50,7 @@ set(CJC_EXTRA_WARNINGS ${CJC_EXTRA_WARNINGS} -Wnon-virtual-dtor -Wcast-align)
 
 # when including llvm header files, the following warnings have to be excluded
 set(CJC_WITH_LLVM_EXTRA_WARNINGS ${CJC_EXTRA_WARNINGS})
-set(CJC_WITH_LLVM_EXTRA_WARNINGS ${CJC_WITH_LLVM_EXTRA_WARNINGS} -Wno-sign-conversion -Wno-unused-parameter -Wno-float-conversion -Wno-switch-default)
+set(CJC_WITH_LLVM_EXTRA_WARNINGS ${CJC_WITH_LLVM_EXTRA_WARNINGS} -Wno-sign-conversion -Wno-unused-parameter -Wno-float-conversion -Wno-switch-default -Wno-deprecated-declarations)
 # gcc on some platform does not recognise these options
 set(CJC_WITH_LLVM_EXTRA_WARNINGS ${CJC_WITH_LLVM_EXTRA_WARNINGS} -Wno-implicit-int-conversion -Wno-shorten-64-to-32 -Wno-implicit-int-float-conversion)
 

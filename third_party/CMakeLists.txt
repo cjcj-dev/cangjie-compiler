@@ -31,6 +31,7 @@ endif()
 
 # Handle third-party dependencies
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake/")
+include(ExternalProjectArgs)
 include(Flatbuffer)
 include("${CMAKE_SOURCE_DIR}/cmake/modules/InstallWindowsToolchain.cmake")
 
@@ -216,6 +217,14 @@ if(CANGJIE_CODEGEN_CJNATIVE_BACKEND) # i.e. "--compile-backend" option
             -DCMAKE_INSTALL_PREFIX=${CMAKE_BINARY_DIR}/${THIRD_PARTY_LLVM}
             -DCMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH_ALT_SEP}
             -DCOMPILER_RT_ENABLE_IOS=OFF
+            # Build only the sanitizers we ship. Clang 14 crashes compiling
+            # LLVM 23's ubsan_minimal handlers on AArch64.
+            -DCOMPILER_RT_SANITIZERS_TO_BUILD=asan|tsan|hwasan
+            -DCOMPILER_RT_BUILD_GWP_ASAN=OFF
+            -DCOMPILER_RT_BUILD_XRAY=OFF
+            -DCOMPILER_RT_BUILD_ORC=OFF
+            -DCOMPILER_RT_BUILD_MEMPROF=OFF
+            -DCOMPILER_RT_BUILD_CTX_PROFILE=OFF
             # Propagate build type and compiler.
             # For now, we can only use release version
             -DCMAKE_BUILD_TYPE=${CANGJIE_LLVM_BUILD_TYPE}
@@ -234,8 +243,8 @@ if(CANGJIE_CODEGEN_CJNATIVE_BACKEND) # i.e. "--compile-backend" option
         endif()
         if(CANGJIE_BUILD_CJDB)
             if(NOT WIN32 AND NOT OHOS)
-                list(APPEND LLVM_CMAKE_ARGS ${LLVM_BUILD_ARG}
-                    -DCURSES_NEED_NCURSES=1)
+                cangjie_append_external_args(LLVM_CMAKE_ARGS LLVM_BUILD_ARG)
+                list(APPEND LLVM_CMAKE_ARGS -DCURSES_NEED_NCURSES=1)
             endif()
             list(APPEND LLVM_CMAKE_ARGS -DLLVM_ENABLE_RTTI=ON)
             # When making debug build, LLDB is debug build but LLVM is still release build. LLDB calls some
@@ -259,9 +268,20 @@ if(CANGJIE_CODEGEN_CJNATIVE_BACKEND) # i.e. "--compile-backend" option
         list(APPEND LLVM_CMAKE_ARGS
             -DCMAKE_C_FLAGS=${LLVM_CMAKE_C_FLAGS}
             -DCMAKE_CXX_FLAGS=${LLVM_CMAKE_CXX_FLAGS})
-        foreach(LLVM_BUILD_ARG ${CANGJIE_LLVM_BUILD_ARGS})
-            list(APPEND LLVM_CMAKE_ARGS ${LLVM_BUILD_ARG})
-        endforeach()
+        if(DARWIN AND CMAKE_CROSSCOMPILING)
+            set(LLVM_CMAKE_EXE_LINKER_FLAGS "${DARWIN_CROSS_LINKER_FLAG}")
+            set(LLVM_CMAKE_SHARED_LINKER_FLAGS "${DARWIN_CROSS_LINKER_FLAG}")
+            list(APPEND LLVM_CMAKE_ARGS ${DARWIN_CROSS_CMAKE_ARGS}
+                -DCMAKE_EXE_LINKER_FLAGS=${LLVM_CMAKE_EXE_LINKER_FLAGS}
+                -DCMAKE_SHARED_LINKER_FLAGS=${LLVM_CMAKE_SHARED_LINKER_FLAGS}
+                -DLLVM_HOST_TRIPLE=${TRIPLE}
+                -DCROSS_TOOLCHAIN_FLAGS_LLVM_NATIVE=-Wno-dev|-Wno-deprecated)
+            if(IS_DIRECTORY "${CMAKE_OSX_SYSROOT}")
+                # compiler-rt uses the SDK name (macosx) for its sysroot cache.
+                list(APPEND LLVM_CMAKE_ARGS "-DDARWIN_macosx_CACHED_SYSROOT=${CMAKE_OSX_SYSROOT}")
+            endif()
+        endif()
+        cangjie_append_external_args(LLVM_CMAKE_ARGS CANGJIE_LLVM_BUILD_ARGS)
         # Build `libLLVM.so` to link against.
         list(APPEND LLVM_CMAKE_ARGS -DLLVM_BUILD_LLVM_DYLIB=ON)
         list(APPEND LLVM_CMAKE_ARGS -DLLVM_LINK_LLVM_DYLIB=ON)
@@ -282,8 +302,10 @@ if(CANGJIE_CODEGEN_CJNATIVE_BACKEND) # i.e. "--compile-backend" option
             set(LLVM_CMAKE_EXE_LINKER_FLAGS "${LLVM_CMAKE_EXE_LINKER_FLAGS} -Wl,--no-insert-timestamp -lunwind")
             set(LLVM_CMAKE_SHARED_LINKER_FLAGS "${LLVM_CMAKE_SHARED_LINKER_FLAGS} -Wl,--no-insert-timestamp -lunwind")
         endif()
-        list(APPEND LLVM_CMAKE_ARGS -DCMAKE_EXE_LINKER_FLAGS=${LLVM_CMAKE_EXE_LINKER_FLAGS})
-        list(APPEND LLVM_CMAKE_ARGS -DCMAKE_SHARED_LINKER_FLAGS=${LLVM_CMAKE_SHARED_LINKER_FLAGS})
+        if(NOT (DARWIN AND CMAKE_CROSSCOMPILING))
+            list(APPEND LLVM_CMAKE_ARGS -DCMAKE_EXE_LINKER_FLAGS=${LLVM_CMAKE_EXE_LINKER_FLAGS})
+            list(APPEND LLVM_CMAKE_ARGS -DCMAKE_SHARED_LINKER_FLAGS=${LLVM_CMAKE_SHARED_LINKER_FLAGS})
+        endif()
         # ranlib / ar on Windows may fail to create temp files when multiple processes are invoked simultaneously,
         # so the maximum number of parallel linking jobs needs to be limit to 1.
         if(CMAKE_HOST_WIN32)

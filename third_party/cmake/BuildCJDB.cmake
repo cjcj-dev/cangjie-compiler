@@ -37,11 +37,29 @@ if(WIN32)
     set(LLDB_CMAKE_SHARED_LINKER_FLAGS "${LLDB_CMAKE_SHARED_LINKER_FLAGS} -Wl,--no-insert-timestamp")
 else()
     if(DARWIN)
+        list(APPEND LLDB_CMAKE_ARGS
+            -DLLDB_USE_SYSTEM_DEBUGSERVER=ON
+            -DLLDB_SKIP_DSYM=ON
+            -DLLDB_SKIP_STRIP=ON)
+        if(CMAKE_CROSSCOMPILING)
+            list(APPEND LLDB_CMAKE_ARGS ${DARWIN_CROSS_CMAKE_ARGS} -DLLVM_HOST_TRIPLE=${TRIPLE})
+            if(DARWIN_CROSS_LINKER_FLAG)
+                string(APPEND LLDB_CMAKE_EXE_LINKER_FLAGS " ${DARWIN_CROSS_LINKER_FLAG}")
+                string(APPEND LLDB_CMAKE_SHARED_LINKER_FLAGS " ${DARWIN_CROSS_LINKER_FLAG}")
+            endif()
+        endif()
         if(NOT CANGJIE_BUILD_CJDB_DISABLE_PYTHON)
             set(TARGET_PYTHON_PATH $ENV{TARGET_PYTHON_PATH})
-            if (TARGET_PYTHON_PATH)
-                list(APPEND LLDB_CMAKE_ARGS -DPython3_EXECUTABLE=${TARGET_PYTHON_PATH}/bin/python3)
+            if(TARGET_PYTHON_PATH OR CMAKE_CROSSCOMPILING)
                 list(APPEND LLDB_CMAKE_ARGS -DLLDB_PYTHON_EXE_RELATIVE_PATH=bin/python3)
+            endif()
+            if(CMAKE_CROSSCOMPILING)
+                # FindPythonAndSwig needs both plural variables to use target
+                # development files alongside the host interpreter.
+                cangjie_forward_cache_args(LLDB_CMAKE_ARGS
+                    Python3_EXECUTABLE Python3_INCLUDE_DIRS Python3_LIBRARIES LLDB_PYTHON_EXT_SUFFIX)
+            elseif(TARGET_PYTHON_PATH)
+                list(APPEND LLDB_CMAKE_ARGS -DPython3_EXECUTABLE=${TARGET_PYTHON_PATH}/bin/python3)
             endif()
         endif()
         list(APPEND LLDB_CMAKE_ARGS -DLLDB_INCLUDE_TESTS=OFF)
@@ -70,7 +88,8 @@ else()
             -DCMAKE_TOOLCHAIN_FILE=${CMAKE_CURRENT_SOURCE_DIR}/cmake/aarch64-linux-ohos_toolchain.cmake
         )
     else()
-        list(APPEND LLDB_CMAKE_ARGS ${LLVM_BUILD_ARG}
+        cangjie_append_external_args(LLDB_CMAKE_ARGS LLVM_BUILD_ARG)
+        list(APPEND LLDB_CMAKE_ARGS
             -DLLDB_ENABLE_LIBEDIT=1
             -DCURSES_NEED_NCURSES=1)
     endif()
@@ -98,7 +117,7 @@ endif()
 set(CANGJIE_FRONTEND_IMPLIB ${CMAKE_BINARY_DIR}/lib/libcangjie-frontend.dll.a)
 set(CANGJIE_LSP_IMPLIB ${CMAKE_BINARY_DIR}/lib/libcangjie-lsp.dll.a)
 
-if (DARWIN)
+if(DARWIN AND NOT CMAKE_CROSSCOMPILING)
     execute_process(
         COMMAND ${TARGET_PYTHON_PATH}/bin/python3 -c "import sys; print(f'{sys.version_info[0]}.{sys.version_info[1]}')"
         OUTPUT_VARIABLE TARGET_PATHON_VERSION
@@ -168,6 +187,7 @@ if(CMAKE_HOST_WIN32)
 endif()
 
 externalproject_get_property(cjnative SOURCE_DIR)
+cangjie_append_external_args(LLDB_CMAKE_ARGS CJCJ_LLDB_ARGS)
 ExternalProject_Add(
     lldb
     SOURCE_DIR ${SOURCE_DIR}
@@ -176,7 +196,7 @@ ExternalProject_Add(
     SOURCE_SUBDIR lldb
     BINARY_DIR ${CMAKE_BINARY_DIR}/third_party/lldb-build
     LIST_SEPARATOR |
-    CMAKE_ARGS ${LLDB_CMAKE_ARGS} ${CJCJ_LLDB_ARGS}
+    CMAKE_ARGS ${LLDB_CMAKE_ARGS}
     USES_TERMINAL_BUILD ON
     DEPENDS cjnative
     STEP_TARGETS build configure)

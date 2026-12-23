@@ -22,8 +22,10 @@ if(KEEP_CLANG_CPP_LIBS)
     list(REMOVE_ITEM CLANG_LIBS_TO_REMOVE
         "${CMAKE_BINARY_DIR}/${THIRD_PARTY_LLVM}/lib/libclang.dylib"
         "${CMAKE_BINARY_DIR}/${THIRD_PARTY_LLVM}/lib/libclang-cpp.dylib")
-    # Versioned ELF names follow the LLVM release (e.g. libclang-cpp.so.23.1).
+    # Versioned names follow the LLVM release: libclang-cpp.so.23.1 on ELF and
+    # libclang-cpp.23.1.dylib on Darwin, where the unversioned name is a symlink.
     list(FILTER CLANG_LIBS_TO_REMOVE EXCLUDE REGEX "/libclang-cpp\\.so\\.[0-9.]+$")
+    list(FILTER CLANG_LIBS_TO_REMOVE EXCLUDE REGEX "/libclang(-cpp)?\\.[0-9.]+\\.dylib$")
 endif()
 
 list(LENGTH CLANG_LIBS_TO_REMOVE CLANG_LIBS_TO_REMOVE_LENGTH)

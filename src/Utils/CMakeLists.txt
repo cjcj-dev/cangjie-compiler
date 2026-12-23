@@ -68,9 +68,29 @@ target_include_directories(CangjieUnicodeUtils PRIVATE ${CMAKE_CURRENT_SOURCE_DI
 target_include_directories(CangjieUnicodeUtils PRIVATE ${UNICODE_DEPENDENCIES}/llvm/include)
 # LLVM 23's llvm/Support/Compiler.h includes the generated llvm/Config/llvm-config.h,
 # which only exists in the LLVM build/install tree.
-target_include_directories(CangjieUnicodeUtils PRIVATE ${CMAKE_BINARY_DIR}/third_party/llvm/include)
-if(TARGET cjnative)
-    add_dependencies(CangjieUnicodeUtils cjnative)
+if(CANGJIE_BUILD_CJC)
+    target_include_directories(CangjieUnicodeUtils PRIVATE ${CMAKE_BINARY_DIR}/third_party/llvm/include)
+    if(TARGET cjnative)
+        add_dependencies(CangjieUnicodeUtils cjnative)
+    endif()
+elseif(NOT CANGJIE_LLVM_INCLUDE_DIR)
+    # Without cjc, LLVM itself is not built: a cjnative target, if any, only provides compiler-rt.
+    # LLVM_ENABLE_THREADS is the only configuration macro the headers used here read by value. The others are only
+    # tested with defined(), and undefined is correct for sources compiled into a static library.
+    set(UNICODE_LLVM_CONFIG_DIR ${CMAKE_CURRENT_BINARY_DIR}/llvm-config-include)
+    file(GENERATE OUTPUT ${UNICODE_LLVM_CONFIG_DIR}/llvm/Config/llvm-config.h CONTENT
+"#ifndef LLVM_CONFIG_H
+#define LLVM_CONFIG_H
+
+#define LLVM_ENABLE_THREADS 1
+
+#endif
+")
+    target_include_directories(CangjieUnicodeUtils PRIVATE ${UNICODE_LLVM_CONFIG_DIR})
+endif()
+# Optional include directory of an existing LLVM build/install tree.
+if(CANGJIE_LLVM_INCLUDE_DIR)
+    target_include_directories(CangjieUnicodeUtils PRIVATE ${CANGJIE_LLVM_INCLUDE_DIR})
 endif()
 if(CANGJIE_GENERATE_UNICODE_TABLE)
     add_dependencies(CangjieUnicodeUtils GenerateNFCData)

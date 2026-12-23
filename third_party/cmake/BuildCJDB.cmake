@@ -159,24 +159,62 @@ list(APPEND LLDB_CMAKE_ARGS
     -DCANGJIE_LSP_LIB=${CANGJIE_LSP_LIB}
     -DCANGJIE_LSP_IMPLIB=${CANGJIE_LSP_IMPLIB})
 
+# Pass a target Python setting to LLDB. In increasing priority the value is the default, the outer
+# variable, or CJCJ_LLDB_ARGS. ARGN lists aliases, e.g. the singular FindPython3 names: LLDB skips
+# FindPython3 when the plural names are set, so a default there would hide a caller's singular name.
+function(cjdb_append_target_python_arg output var default)
+    if(CJCJ_LLDB_ARGS MATCHES "(^|;)-D${var}(:[^=;]*)?=")
+        return()
+    endif()
+    set(value "${default}")
+    foreach(name IN LISTS ARGN ITEMS ${var})
+        if(${name})
+            set(value "${${name}}")
+        endif()
+    endforeach()
+    foreach(name IN LISTS ARGN)
+        if(CJCJ_LLDB_ARGS MATCHES "(^|;)-D${name}(:[^=;]*)?=([^;]+)")
+            set(value "${CMAKE_MATCH_3}")
+        endif()
+    endforeach()
+    string(REPLACE ";" "|" value "${value}")
+    list(APPEND ${output} "-D${var}=${value}")
+    set(${output} "${${output}}" PARENT_SCOPE)
+endfunction()
+
 if(CMAKE_CROSSCOMPILING AND WIN32)
-    set(MINGW_STRIP "x86_64-w64-mingw32-strip -D")
     if (NOT CANGJIE_BUILD_CJDB_DISABLE_PYTHON)
         set(TARGET_PYTHON_PATH $ENV{TARGET_PYTHON_PATH})
-        list(APPEND LLDB_CMAKE_ARGS
-            -DPython3_EXECUTABLE=${Python3_EXECUTABLE}
-            -DLLDB_PYTHON_EXE_RELATIVE_PATH=python.exe
-            -DLLDB_PYTHON_EXT_SUFFIX=.pyd
-            -DPython3_INCLUDE_DIRS=${TARGET_PYTHON_PATH}/include/python${MAJOR_VERSION}.${MINOR_VERSION}
-            -DPython3_LIBRARIES=${TARGET_PYTHON_PATH}/python${MAJOR_VERSION}${MINOR_VERSION}.dll
-        )
+        list(APPEND LLDB_CMAKE_ARGS -DPython3_EXECUTABLE=${Python3_EXECUTABLE})
+        cjdb_append_target_python_arg(LLDB_CMAKE_ARGS LLDB_PYTHON_EXE_RELATIVE_PATH python.exe)
+        cjdb_append_target_python_arg(LLDB_CMAKE_ARGS LLDB_PYTHON_EXT_SUFFIX .pyd)
+        cjdb_append_target_python_arg(LLDB_CMAKE_ARGS Python3_INCLUDE_DIRS
+            ${TARGET_PYTHON_PATH}/include/python${MAJOR_VERSION}.${MINOR_VERSION} Python3_INCLUDE_DIR)
+        cjdb_append_target_python_arg(LLDB_CMAKE_ARGS Python3_LIBRARIES
+            ${TARGET_PYTHON_PATH}/python${MAJOR_VERSION}${MINOR_VERSION}.dll Python3_LIBRARY)
+        # LLDB derives this name from Python3_VERSION, which is unset when FindPython3 is skipped.
+        cjdb_append_target_python_arg(LLDB_CMAKE_ARGS LLDB_PYTHON_RUNTIME_LIBRARY_FILENAME
+            python${MAJOR_VERSION}${MINOR_VERSION}.dll)
     endif()
-    list(APPEND LLDB_CMAKE_ARGS -DCMAKE_STRIP=${MINGW_STRIP})
+    # CMake resolves a relative CMAKE_STRIP against the build directory, so pass a full path. It must
+    # be the program alone: options would become part of the file name.
+    if(IS_ABSOLUTE "${CMAKE_STRIP}")
+        set(MINGW_STRIP "${CMAKE_STRIP}")
+    else()
+        get_filename_component(MINGW_BIN_DIR "${CMAKE_C_COMPILER}" DIRECTORY)
+        find_program(MINGW_STRIP NAMES ${CMAKE_STRIP} x86_64-w64-mingw32-strip
+            HINTS ${MINGW_BIN_DIR} NO_CMAKE_FIND_ROOT_PATH)
+    endif()
+    if(MINGW_STRIP)
+        list(APPEND LLDB_CMAKE_ARGS -DCMAKE_STRIP=${MINGW_STRIP})
+    endif()
     list(APPEND LLDB_CMAKE_ARGS -DCMAKE_SYSTEM_PROCESSOR=${CMAKE_SYSTEM_PROCESSOR})
     list(APPEND LLDB_CMAKE_ARGS -DCMAKE_SYSTEM_NAME=Windows)
     list(APPEND LLDB_CMAKE_ARGS -DLLVM_HOST_TRIPLE=x86_64-w64-mingw32)
-    list(APPEND LLDB_CMAKE_ARGS -DNATIVE_Clang_DIR=${LLVM_GC_BINARY_DIR}/NATIVE/tools/bin)
-    list(APPEND LLDB_CMAKE_ARGS -DNATIVE_LLVM_DIR=${LLVM_GC_BINARY_DIR}/NATIVE/tools/bin)
+    # Package directories of the host LLVM build. Any other path makes find_package fall back to an
+    # LLVM installed on the host, or fail.
+    list(APPEND LLDB_CMAKE_ARGS -DNATIVE_Clang_DIR=${LLVM_GC_BINARY_DIR}/NATIVE/lib/cmake/clang)
+    list(APPEND LLDB_CMAKE_ARGS -DNATIVE_LLVM_DIR=${LLVM_GC_BINARY_DIR}/NATIVE/lib/cmake/llvm)
     list(APPEND LLDB_CMAKE_ARGS -DLLDB_INCLUDE_TESTS=OFF)
     set(NATIVE_BUILD_CMAKE_ARGS -Wno-dev|-Wno-deprecated|-DLLDB_INCLUDE_TESTS=OFF) 
     list(APPEND LLDB_CMAKE_ARGS -DCROSS_TOOLCHAIN_FLAGS_lldb_NATIVE=${NATIVE_BUILD_CMAKE_ARGS})
@@ -207,25 +245,33 @@ install(
     DESTINATION third_party/llvm)
 
 #Install lldb python modules
-if(NOT CANGJIE_BUILD_CJDB_DISABLE_PYTHON)
-    if(CMAKE_CROSSCOMPILING AND WIN32)
+if(NOT CANGJIE_BUILD_CJDB_DISABLE_PYTHON AND NOT OHOS)
+    install(
+        DIRECTORY ${LLVM_GC_LLDB_INSTALL_PREFIX}/lib/python${TARGET_PATHON_VERSION}
+        DESTINATION third_party/llvm/lib
+        USE_SOURCE_PERMISSIONS
+    )
+    if(CMAKE_CROSSCOMPILING AND WIN32 AND CMAKE_HOST_UNIX)
+        # On a Unix host LLDB links _lldb.pyd and lldb-argdumper.exe to third_party/llvm/bin. Replace
+        # the links with copies, which is what a Windows host installs.
+        install(CODE "
+            file(GLOB_RECURSE python_files
+                \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/third_party/llvm/lib/python${TARGET_PATHON_VERSION}/*\")
+            foreach(python_file IN LISTS python_files)
+                if(IS_SYMLINK \"\${python_file}\")
+                    get_filename_component(link_target \"\${python_file}\" REALPATH)
+                    if(NOT EXISTS \"\${link_target}\")
+                        message(FATAL_ERROR \"Dangling link in LLDB Python module: \${python_file}\")
+                    endif()
+                    file(REMOVE \"\${python_file}\")
+                    configure_file(\"\${link_target}\" \"\${python_file}\" COPYONLY)
+                endif()
+            endforeach()")
+    endif()
+    if(CANGJIE_INSTALL_CJDB_SCRIPT)
         install(
-            DIRECTORY ${LLVM_GC_LLDB_INSTALL_PREFIX}/lib/python${TARGET_PATHON_VERSION}
-            DESTINATION tools/lib
-            USE_SOURCE_PERMISSIONS
-            PATTERN ${LLVM_GC_LLDB_INSTALL_PREFIX}/lib/python${TARGET_PATHON_VERSION}/site-packages/lldb/lldb-argdumper.exe EXCLUDE
-        )
-    elseif(NOT OHOS)
-        install(
-            DIRECTORY ${LLVM_GC_LLDB_INSTALL_PREFIX}/lib/python${TARGET_PATHON_VERSION}
-            DESTINATION third_party/llvm/lib
-            USE_SOURCE_PERMISSIONS
-        )
-        if(CANGJIE_INSTALL_CJDB_SCRIPT)
-            install(
-                FILES ${SOURCE_DIR}/lldb/source/Plugins/Platform/MacOSX/cangjie_cjdb.py
-                DESTINATION tools/script/)
-        endif()
+            FILES ${SOURCE_DIR}/lldb/source/Plugins/Platform/MacOSX/cangjie_cjdb.py
+            DESTINATION tools/script/)
     endif()
 endif()
 
